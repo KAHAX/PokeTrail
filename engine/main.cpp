@@ -20,11 +20,12 @@ struct PreferencesFile {
   Settings cfg;
   FILE* f=dir.empty()?nullptr:_wfopen((dir+L"\\settings.ini").c_str(),L"rb");
   if(!f)return cfg;
-  int size,speed,theme,outline,effects,nap,keep,night;
+  int size,speed,theme,outline,effects,nap,keep,night,resident=1;
   if(fscanf(f,"PokeTrail 1\nsize=%d\nspeed=%d\nspecies=%d\noutline=%d\neffects=%d\nnap=%d\nkeep=%d\nnight=%d",
        &size,&speed,&theme,&outline,&effects,&nap,&keep,&night)==8){
    cfg.size=clamp(size,Smallest,Biggest);cfg.power=clamp(speed,0,100);cfg.theme=clamp(theme,0,Count-1);
    cfg.outline=outline!=0;cfg.keep=keep!=0;cfg.effects=effects!=0;cfg.nap=nap!=0;cfg.night=night!=0;
+   if(fscanf(f,"\nresident=%d",&resident)==1)cfg.resident=resident!=0;
   }
   fclose(f);return cfg;
  }
@@ -33,8 +34,8 @@ struct PreferencesFile {
   CreateDirectoryW(dir.c_str(),nullptr);
   auto temp=dir+L"\\settings.tmp",file=dir+L"\\settings.ini";
   auto f=_wfopen(temp.c_str(),L"wb");if(!f)return false;
-  auto n=fprintf(f,"PokeTrail 1\nsize=%d\nspeed=%d\nspecies=%d\noutline=%d\neffects=%d\nnap=%d\nkeep=%d\nnight=%d\n",
-   s.size,s.power,s.theme,int(s.outline),int(s.effects),int(s.nap),int(s.keep),int(s.night));
+  auto n=fprintf(f,"PokeTrail 1\nsize=%d\nspeed=%d\nspecies=%d\noutline=%d\neffects=%d\nnap=%d\nkeep=%d\nnight=%d\nresident=%d\n",
+   s.size,s.power,s.theme,int(s.outline),int(s.effects),int(s.nap),int(s.keep),int(s.night),int(s.resident));
   return !fclose(f)&&n>0&&MoveFileExW(temp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
  }
 };
@@ -62,7 +63,7 @@ class App {
    show();u.tell(L"登录项未能更改。请检查启动文件夹和程序路径",5);return;
   }
   if(on){dirty=true;write();}
-  u.tell(on?L"下次登录时，自动在后台启用当前伙伴":L"已关闭登录时自动启用",3.2f);
+  u.tell(on?L"已开启开机自启：下次登录自动在后台启用当前伙伴":L"已关闭开机自启",3.2f);
  }
  NOTIFYICONDATAW ni{};
  float scale=1;
@@ -109,14 +110,22 @@ class App {
   for(int i=0;i<Count;++i)AppendMenuW(pets,MF_STRING|(i==u.cfg.theme?MF_CHECKED:0),20+i,themes[i].cn);
   AppendMenuW(menu,MF_POPUP,UINT_PTR(pets),L"切换伙伴");
   AppendMenuW(menu,MF_STRING|(u.cfg.keep?MF_CHECKED:0),3,L"保留系统指针");
+  AppendMenuW(menu,MF_STRING|(u.cfg.resident?MF_CHECKED:0),6,L"后台常驻");
   u.login=login.enabled();
-  AppendMenuW(menu,MF_STRING|(u.login?MF_CHECKED:0),5,L"登录时自动启用");
+  AppendMenuW(menu,MF_STRING|(u.login?MF_CHECKED:0),5,L"开机自启");
   AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,4,L"退出并还原指针");
   SetMenuDefaultItem(menu,1,FALSE);
   POINT p{};GetCursorPos(&p);SetForegroundWindow(wnd);
   int code=TrackPopupMenu(menu,TPM_RIGHTBUTTON|TPM_RETURNCMD|TPM_NONOTIFY|TPM_BOTTOMALIGN,p.x,p.y,0,wnd,nullptr);
   DestroyMenu(menu);PostMessageW(wnd,WM_NULL,0,0);
-  if(code==5)setLogin();if(code==1)show();if(code==2)toggle();if(code==3)u.act(ToggleKeep);if(code>=20&&code<26)u.select(code-20);if(code==4)PostMessageW(wnd,WM_CLOSE,0,0);
+  if(code==6){u.act(ToggleResident);write();}if(code==5)setLogin();if(code==1)show();if(code==2)toggle();if(code==3)u.act(ToggleKeep);if(code>=20&&code<26)u.select(code-20);if(code==4)quit();
+ }
+ void quit(){
+  closing=true;DestroyWindow(wnd);
+ }
+ void closeWindow(){
+  if(u.cfg.resident&&tray)minimize();
+  else quit();
  }
  void show(){
   if(IsIconic(wnd))ShowWindow(wnd,SW_RESTORE);
@@ -233,9 +242,9 @@ class App {
   }catch(...){
    g.set(nullptr);target.Reset();errors++;
    if(errors>2&&!closing){
-    closing=true;desktop.shutdown();
+    desktop.shutdown();
     MessageBoxW(wnd,L"无法建立 3D 绘制环境。请检查图形驱动，重新打开 PokéTrail。",L"PokéTrail",MB_OK|MB_ICONERROR);
-    PostMessageW(wnd,WM_CLOSE,0,0);
+    quit();
    }
   }
   presenting=false;
@@ -339,13 +348,13 @@ class App {
     if(!IsWindowVisible(wnd))show();
    }else if(u.active&&keep&&!u.cfg.keep)u.tell(L"已启用跟随模式，保留原指针",5);
    else if(u.active&&err==2)u.tell(L"已启用，部分滚动输入可能不可用",5);
-   else if(u.active&&!before)u.tell(L"桌面已启用，可最小化到托盘",2.3f);
+   else if(u.active&&!before)u.tell(u.cfg.resident?L"桌面已启用，关闭或最小化窗口将继续在后台常驻":L"桌面已启用，可最小化到托盘",2.6f);
    else if(!u.active&&before)u.tell(L"已暂停，系统指针已还原");
    updateTray();next=0;return 0;
   }
   case WM_QUERYENDSESSION:write();desktop.enable(false);return TRUE;
   case WM_ENDSESSION:if(w){desktop.shutdown();write();}return 0;
-  case WM_CLOSE:closing=true;DestroyWindow(wnd);return 0;
+  case WM_CLOSE:if(closing)DestroyWindow(wnd);else closeWindow();return 0;
   case WM_DESTROY:
    desktop.shutdown();write();if(tray)Shell_NotifyIconW(NIM_DELETE,&ni);
    if(u.hotkeyWorks)UnregisterHotKey(wnd,hotID);
@@ -361,7 +370,7 @@ public:
   library.load();localDots.prepare();u.cfg=config.load();
   u.pet.dblTime=clamp(GetDoubleClickTime()*.001f,.2f,.81f);
   u.onSwitch=[this](){toggle(true);};u.onChange=[this](){save();};
-  u.ui=[&](int id){if(id==Minimize)minimize();else PostMessageW(wnd,WM_CLOSE,0,0);};
+  u.ui=[&](int id){if(id==Minimize)minimize();else closeWindow();};
   WNDCLASSEXW wc{sizeof(wc)};
   wc.lpfnWndProc=windowProc;wc.style=CS_DBLCLKS|CS_DROPSHADOW;
   wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));wc.hInstance=instance;wc.lpszClassName=appClass;

@@ -1,10 +1,10 @@
 #pragma once
 #include "draw.hpp"
 namespace trail {
-constexpr float W=720,H=634;
+constexpr float W=720,H=670;
 enum Control{
  None,Backdrop,TitleBar,Stage,Minimize,Close,ThemeMode,
- SizeBar,StrengthBar,ToggleOutline,ToggleEffects,ToggleKeep,ToggleNap,Apply,ShowDizzy,ToggleLogin,
+ SizeBar,StrengthBar,ToggleOutline,ToggleEffects,ToggleKeep,ToggleNap,ToggleResident,Apply,ShowDizzy,ToggleLogin,
  First=20,Last=First+5
 };
 struct Palette{
@@ -54,7 +54,7 @@ struct Studio{
  bool previous=false;
  std::array<Body,Count> thumbs;
  std::array<float,Count> pop{};
- std::array<float,5> switches{};
+ std::array<float,6> switches{};
  Body hero;int cachedHero=-1;
  wstring shownState,pendingState;float candidateAge=0;
  R box(int id)const{
@@ -67,19 +67,20 @@ struct Studio{
   case Stage:return rect(24,56,672,258);
   case SizeBar:return rect(24,469,316,31);
   case StrengthBar:return rect(380,469,316,31);
-  case ToggleOutline:return rect(24,507,115,40);
-  case ToggleEffects:return rect(151,507,115,40);
-  case ToggleNap:return rect(277,507,115,40);
-  case ToggleKeep:return rect(403,507,136,40);
-  case ToggleLogin:return rect(549,507,147,40);
-  case Apply:return rect(492,573,204,46);
+  case ToggleOutline:return rect(24,507,210,36);
+  case ToggleEffects:return rect(255,507,210,36);
+  case ToggleNap:return rect(486,507,210,36);
+  case ToggleKeep:return rect(24,543,210,36);
+  case ToggleResident:return rect(255,543,210,36);
+  case ToggleLogin:return rect(486,543,210,36);
+  case Apply:return rect(492,609,204,46);
   case TitleBar:return rect(0,0,W,55);
   default:return rect(0,0,W,H);
   }
  }
  int which(V p)const{
   if(!contains(box(Backdrop),p))return None;
-  for(int i:{Close,Minimize,ThemeMode,ShowDizzy,TitleBar,Stage,SizeBar,StrengthBar,ToggleOutline,ToggleEffects,ToggleKeep,ToggleNap,ToggleLogin,Apply})
+  for(int i:{Close,Minimize,ThemeMode,ShowDizzy,TitleBar,Stage,SizeBar,StrengthBar,ToggleOutline,ToggleEffects,ToggleKeep,ToggleNap,ToggleResident,ToggleLogin,Apply})
    if(contains(box(i),p))return i;
   for(int i=First;i<=Last;i++)if(contains(box(i),p))return i;
   return Backdrop;
@@ -168,6 +169,10 @@ struct Studio{
   case ToggleKeep:cfg.keep=!cfg.keep;break;
   case ToggleEffects:cfg.effects=!cfg.effects;break;
   case ToggleNap:cfg.nap=!cfg.nap;break;
+  case ToggleResident:
+   cfg.resident=!cfg.resident;
+   tell(cfg.resident?L"已开启后台常驻：关闭窗口后继续在托盘运行":L"已关闭后台常驻：关闭窗口时将直接退出",3.f);
+   break;
   default:return;
   }
   change();
@@ -221,7 +226,7 @@ struct Studio{
   point({-999,-999});previous=false;
  }
  void keyboardStep(bool reverse){
-  const int list[]={First,First+1,First+2,First+3,First+4,Last,SizeBar,StrengthBar,ToggleOutline,ToggleEffects,ToggleNap,ToggleKeep,ToggleLogin,Apply,ShowDizzy,ThemeMode,Minimize,Close};
+  const int list[]={First,First+1,First+2,First+3,First+4,Last,SizeBar,StrengthBar,ToggleOutline,ToggleEffects,ToggleNap,ToggleKeep,ToggleResident,ToggleLogin,Apply,ShowDizzy,ThemeMode,Minimize,Close};
   int n=int(std::size(list)),idx=0;
   if(keyboard){
    for(int i=0;i<n;++i)if(list[i]==focus)idx=i;
@@ -234,8 +239,8 @@ struct Studio{
   bool start=heroId<0;heroId=cfg.theme;
   int cur=cfg.theme;
   for(int i=0;i<Count;++i)pop[i]=follow(pop[i],hover==First+i?1.f:0.f,19,dt);
-  bool flags[]={cfg.outline,cfg.effects,cfg.nap,cfg.keep,login};
-  for(int i=0;i<5;++i)switches[i]=start?float(flags[i]):follow(switches[i],float(flags[i]),24,dt);
+  bool flags[]={cfg.outline,cfg.effects,cfg.nap,cfg.keep,cfg.resident,login};
+  for(int i=0;i<6;++i)switches[i]=start?float(flags[i]):follow(switches[i],float(flags[i]),24,dt);
   if(playing){
    demoTime+=dt;
    if(demoTime>=demoLength)demo(false);
@@ -489,7 +494,7 @@ struct Studio{
   g.text(text,{r.left+43,y-.25f},13.35f,c.ink,1,Paint::Medium);
  }
  void footer(Paint& g,const Palette& c){
-  g.line({24,557.5f},{696,557.5f},c.outline);
+  g.line({24,593.5f},{696,593.5f},c.outline);
   bool hovering=hover==Apply;
   R r=box(Apply);if(pressed==Apply&&hovering)r=inset(r,1.05f);
   V b=middle(r);C fill=c.ink;
@@ -498,18 +503,18 @@ struct Studio{
   if(active){for(float d:{-1.f,1.f})g.line(pos+V{3.f*d,-5.3f},pos+V{3.f*d,5.3f},c.bg,1,2.38f,true);}
   else arrowGlyph(g,pos,c.bg,1.12f);
   g.text(active?L"暂停桌面指针":replacing?L"退出旧版并启用":L"启用桌面指针",{b.x+12,b.y-.5f},15.5f,c.bg,1,Paint::Title,.5f);
-  if(toastAge>0){g.text(toast,{25,596},13.8f,c.ink,min(1.f,toastAge*6),Paint::Medium);return;}
-  g.dot({31,596},4.1f,active?0x2bb778:c.muted);
+  if(toastAge>0){g.text(toast,{25,632},13.8f,c.ink,min(1.f,toastAge*6),Paint::Medium);return;}
+  g.dot({31,632},4.1f,active?0x2bb778:c.muted);
   float x=45;
-  g.text(active?L"桌面已启用":L"仅在此处预览",{x,596},13.35f,c.gray,1,Paint::Medium);
+  g.text(active?L"桌面已启用":L"仅在此处预览",{x,632},13.35f,c.gray,1,Paint::Medium);
   if(replacing){
-   g.line({152.5f,588},{152.5f,604},c.outline);
-   g.text(L"旧版正在运行，切换后沿用当前设置",{170,596},13.35f,c.gray,1,Paint::Medium);
+   g.line({152.5f,624},{152.5f,640},c.outline);
+   g.text(L"旧版正在运行，切换后沿用当前设置",{170,632},13.35f,c.gray,1,Paint::Medium);
   }else if(hotkeyWorks){
-   g.line({152.5f,588},{152.5f,604},c.outline);
-   g.text(L"快捷开关",{174,596},13.35f,c.gray,1,Paint::Medium);
-   g.fill(rect(241,583,124,26),c.cell,1,7);
-   g.text(hotkey,{303,595.5f},13,c.gray,1,Paint::Number,.5f);
+   g.line({152.5f,624},{152.5f,640},c.outline);
+   g.text(L"快捷开关",{174,632},13.35f,c.gray,1,Paint::Medium);
+   g.fill(rect(241,619,124,26),c.cell,1,7);
+   g.text(hotkey,{303,631.5f},13,c.gray,1,Paint::Number,.5f);
   }
  }
  void render(Paint& g){
@@ -519,7 +524,7 @@ struct Studio{
   slider(g,StrengthBar,L"跟随速度",std::to_wstring(cfg.power)+L"%",cfg.strength(),c);
   toggle(g,ToggleOutline,0,L"白色描边",c);toggle(g,ToggleEffects,1,L"互动特效",c);
   toggle(g,ToggleNap,2,L"自动打盹",c);toggle(g,ToggleKeep,3,L"保留系统指针",c);
-  toggle(g,ToggleLogin,4,L"登录时自动启用",c);
+  toggle(g,ToggleResident,4,L"后台常驻",c);toggle(g,ToggleLogin,5,L"开机自启",c);
   footer(g,c);
   if(keyboard&&focus)g.frame(inset(box(focus),-3.5f),0x468cf5,1,1.7f,12);
  }

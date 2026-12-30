@@ -246,7 +246,7 @@ inline void panelOrbitQA(){
 }
 inline void demoQA(){
  int hit=0,recover=0,events=0,plays=0;
- Paint g;Surface surf;surf.create(g,720,634);
+ Paint g;Surface surf;surf.create(g,int(W),int(H));
  for(int id=0;id<Count;id++)for(int hz:{30,60,144,240}){
   Studio u;u.cfg.theme=id;u.cfg.night=hz==144;u.cfg.size=hz==30?32:hz==240?112:62;
   u.cfg.power=hz==30?0:hz==240?100:56;
