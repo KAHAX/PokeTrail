@@ -162,6 +162,12 @@ inline BOOL system(UINT action,UINT value,void* data,UINT flags){
 inline POINT (*syntheticMouse)()=nullptr;
 inline void (*overlayFrame)(POINT,HDC,int,int)=nullptr;
 inline BOOL location(POINT* p){*p=POINT{mouseX,mouseY};return TRUE;}
+// The test result must not depend on which window is open on the user's desktop.
+inline HWND foreground=nullptr;
+inline bool confined=false,caret=false;
+inline HWND foregroundWindow(){return foreground;}
+inline BOOL cursorClip(RECT* r){*r=confined?RECT{530,410,531,411}:RECT{-8192,-8192,8192,8192};return TRUE;}
+inline BOOL guiInfo(DWORD,GUITHREADINFO* info){info->hwndCaret=caret?foreground:nullptr;return TRUE;}
 inline BOOL info(CURSORINFO* ci){
  int edge=sized;
  if(suppressed){ci->flags=CURSOR_SUPPRESSED;ci->hCursor=nullptr;return TRUE;}
@@ -207,6 +213,9 @@ inline BOOL present(HWND h,HDC,POINT* where,SIZE* s,HDC source,POINT*,COLORREF,B
 #define RegisterRawInputDevices trail::probe::raw
 #define GetCursorInfo trail::probe::info
 #define GetCursorPos trail::probe::location
+#define GetForegroundWindow trail::probe::foregroundWindow
+#define GetClipCursor trail::probe::cursorClip
+#define GetGUIThreadInfo trail::probe::guiInfo
 #define GetAsyncKeyState trail::probe::key
 #define SetWindowPos trail::probe::show
 #define UpdateLayeredWindow trail::probe::present
@@ -216,6 +225,9 @@ inline BOOL present(HWND h,HDC,POINT* where,SIZE* s,HDC source,POINT*,COLORREF,B
 #undef GetAsyncKeyState
 #undef GetCursorInfo
 #undef GetCursorPos
+#undef GetForegroundWindow
+#undef GetClipCursor
+#undef GetGUIThreadInfo
 #undef RegisterRawInputDevices
 #undef SystemParametersInfoW
 #undef SetSystemCursor

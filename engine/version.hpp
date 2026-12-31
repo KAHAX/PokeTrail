@@ -3,7 +3,7 @@
 namespace trail::releases {
 // Only three bounded decimal fields are accepted from the public site.
 // No URL, command, file path or markup is ever taken from the response.
-constexpr int current=2'001'000;
+constexpr int current=2'001'001;
 constexpr int parse(const char* data,std::size_t bytes){
  if(!data||bytes<5||bytes>13)return 0;
  if(data[bytes-1]=='\n'){
@@ -24,7 +24,7 @@ constexpr int parse(const char* data,std::size_t bytes){
  }
  return p==bytes?version:0;
 }
-static_assert(parse("2.1.0",5)==current);
+static_assert(parse("2.1.1",5)==current&&parse("2.1.0",5)<current);
 static_assert(parse("2.0.11\n",7)<current&&parse("2.10.0",6)>current);
 static_assert(!parse("2.1.-1",6)&&!parse("2.1.0x",6)&&!parse("02.1.0",6));
 }

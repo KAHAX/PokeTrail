@@ -1,6 +1,7 @@
 #pragma once
 #include "qa.hpp"
 #include "update.hpp"
+#include "../mac/pinfilter.h"
 namespace trail {
 
 inline void thresholdQA(){
@@ -111,6 +112,12 @@ inline void spacingQA(){
 }
 inline void transientQA(){
  CursorSample cursor;HCURSOR marker=nullptr;POINT pt{};bool hidden=false;
+ auto bounds=rect(0,0,float(GetSystemMetrics(SM_CXSCREEN)),float(GetSystemMetrics(SM_CYSCREEN)));
+ auto editor=CreateWindowExW(WS_EX_TOOLWINDOW,L"STATIC",L"",WS_POPUP,0,0,
+    int(bounds.right),int(bounds.bottom),nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+ require(editor&&!IsWindowVisible(editor),"hidden editor fixture");
+ probe::foreground=editor;
+ require(immersiveCursor(POINT{probe::mouseX,probe::mouseY}),"borderless fixture must cover the monitor");
  probe::textArea=true;probe::hit=VK_BACK;
  require(cursor.sample(1,pt,marker,hidden)&&!hidden,"text start");
  auto saved=marker;
@@ -119,10 +126,19 @@ inline void transientQA(){
   probe::mouseX+=1;
   require(cursor.sample(1+(i+1)/144.,pt,marker,hidden)&&hidden&&marker==saved&&pt.x==probe::mouseX,"typing lost shape or position");
  }
+ probe::confined=true;probe::misses=1;
+ require(!cursor.sample(2.14,pt,marker,hidden),"pointer lock ignored");
+ probe::confined=false;
+ require(immersiveCursor(pt,nullptr,true),"old I-beam leaked into a new full-screen app");
  probe::hit=0;probe::textArea=false;probe::suppressed=true;
  require(!cursor.sample(2.2,pt,marker,hidden),"touch suppression ignored");
  probe::suppressed=false;
  require(cursor.sample(2.21,pt,marker,hidden)&&!hidden&&marker!=saved,"arrow lost after suppression");
+ probe::misses=2;probe::caret=true;
+ require(cursor.sample(2.65,pt,marker,hidden)&&hidden,"focused text with a parked arrow disappeared");
+ probe::caret=false;
+ require(!cursor.sample(2.7,pt,marker,hidden),"immersive non-editor should stay hidden");
+ probe::foreground=nullptr;DestroyWindow(editor);
  Letter form;
  for(int n=0;n<400;n++)form.advance(n%2?Pin::Beam:Pin::Dot,1/120.f);
  require(form.u==0,"unstable OCR sample morphed the dot");
@@ -130,16 +146,23 @@ inline void transientQA(){
  require(form.u==1&&form.form==Pin::Beam,"stable text failed to morph");
  for(int n=0;n<400;n++)form.advance(n%2?Pin::Beam:Pin::Dot,1/120.f);
  require(form.u==1,"unstable OCR sample collapsed text beam");
- printf("typing 160 hidden samples, suppression, 800 alternating text/arrow frames\n");
+ ::pt::PinFilter filter;
+ require(filter.accept(1,0,true)==0&&filter.pending()&&filter.accept(1,.016,true)==1,"Mac text confirmation");
+ for(int i=1;i<=80;i++)
+  require(filter.accept(i%2?-1:0,i*.05,false)==1,"Mac mixed text/arrow cursor flickered");
+ require(filter.accept(-1,4.2,false)==1&&filter.accept(-1,5,false)==1,"Mac hidden text reset");
+ require(filter.accept(-1,5.1,true)==0,"Mac stale shape after motion");
+ require(filter.accept(2,5.2,true)==0&&filter.accept(2,5.21,true)==2,"Mac edge confirmation");
+ printf("full-screen typing 160 hidden samples, caret, pointer lock, app switch, suppression, 800 alternating text/arrow frames\n");
 }
 inline void versionQA(){
  using namespace releases;
- require(parse("2.1.0\n",6)==current&&parse("2.1.1\r\n",7)>current&&parse("2.0.99",6)<current,"update ordering");
+ require(parse("2.1.1\n",6)==current&&parse("2.1.2\r\n",7)>current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
  for(auto s:{"","<html>","v2.2.0","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.1.2 https://example.invalid"})
   require(!parse(s,strlen(s)),"invalid version accepted");
  Studio u;int clicked=0;u.onUpdate=[&](){clicked++;};
  for(bool dark:{false,true}){
-  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.1.1",5)):L"";
+  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.1.2",5)):L"";
   u.tick(.02f);V point=middle(u.box(CheckUpdate));u.press(point,1,false);u.release(point,1);
   Paint g;Surface surf;surf.create(g,720,634);g.begin();u.render(g);check(g.end());
   snap(dark?L"../checks/update-ready.png":L"../checks/update-idle.png",surf);

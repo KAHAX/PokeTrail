@@ -10,7 +10,7 @@ static BOOL CALLBACK owned(HWND h,LPARAM data){
  auto& app=*reinterpret_cast<Own*>(data);
  DWORD pid=0;GetWindowThreadProcessId(h,&pid);if(pid!=app.pid)return TRUE;
  wchar_t name[128]{};GetClassNameW(h,name,128);
- if(!wcscmp(name,L"PokeTrail.Desktop.2.1.0")){app.h=h;return FALSE;}
+ if(!wcscmp(name,L"PokeTrail.Desktop.2.1.1")){app.h=h;return FALSE;}
  return TRUE;
 }
 int wmain(int argc,wchar_t** argv){

@@ -1,4 +1,5 @@
 #import "draw.h"
+#include "pinfilter.h"
 #include "../engine/version.hpp"
 using namespace trail;
 using namespace pt;
@@ -62,6 +63,7 @@ using namespace pt;
  NSPoint hotspots[32];
  int kind[32],used;
  NSData* previous;
+ NSPoint previousSpot;
  int form;
 }
 -(int)sample;
@@ -95,11 +97,11 @@ using namespace pt;
 }
 -(int)sample{
  if(![NSCursor respondsToSelector:@selector(currentSystemCursor)])return 0;
- NSCursor* c=[NSCursor currentSystemCursor];if(!c)return 0;
+ NSCursor* c=[NSCursor currentSystemCursor];if(!c)return -1;
  NSPoint spot=[c hotSpot];NSData* bytes=[[c image] TIFFRepresentation];
- if(!bytes)return 0;
- if([previous isEqualToData:bytes])return form;
- previous=bytes;
+ if(!bytes)return -1;
+ if([previous isEqualToData:bytes]&&previousSpot.x==spot.x&&previousSpot.y==spot.y)return form;
+ previous=bytes;previousSpot=spot;
  form=0;
  for(int i=0;i<used;i++){
   if(abs(hotspots[i].x-spot.x)<.6&&abs(hotspots[i].y-spot.y)<.6&&[signatures[i] isEqualToData:bytes]){
@@ -122,6 +124,7 @@ using namespace pt;
  NSString* newer;
  NSStatusItem* status;
  PinSampler* sampler;
+ PinFilter pinFilter;
  NSTimer* timer;
  id globalEvents,localEvents;
  Settings prefs;
@@ -195,7 +198,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  if(manualCheck){
   manualCheck=NO;
   if(newer)[self show:nil];
-  else notify(v?@"已是最新版本":@"暂时无法检查更新",v?@"PokéTrail 2.1.0":@"请检查网络连接，稍后重试。");
+  else notify(v?@"已是最新版本":@"暂时无法检查更新",v?@"PokéTrail 2.1.1":@"请检查网络连接，稍后重试。");
  }
 }
 -(void)prepareMenu{
@@ -223,7 +226,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  panel=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,596,492)
   styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
   backing:NSBackingStoreBuffered defer:NO];
- [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.1.0   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
+ [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.1.1   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
  auto base=[panel contentView];
  portraitView=[[Cover alloc]initWithFrame:NSMakeRect(20,289,556,184)];[base addSubview:portraitView];
  for(int i=0;i<Count;i++){
@@ -388,7 +391,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 -(void)begin{
  if(running||closing)return;
  V p=pointer();overlay->live.pet.cfg.distance=prefs.distance;overlay->live.reset(prefs.theme,p.x,p.y,float(prefs.size));
- buttons=0;sampleValue=0;lastTick=0;lastMove=lastButton=now();running=YES;
+ buttons=0;sampleValue=0;pinFilter={};lastPin=0;lastTick=0;lastMove=lastButton=now();running=YES;
  NSEventMask mask=(1UL<<NSEventTypeLeftMouseDown)|(1UL<<NSEventTypeLeftMouseUp)|
  (1UL<<NSEventTypeRightMouseDown)|(1UL<<NSEventTypeRightMouseUp)|(1UL<<NSEventTypeOtherMouseDown)|
  (1UL<<NSEventTypeOtherMouseUp)|(1UL<<NSEventTypeScrollWheel);
@@ -449,8 +452,10 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
    for(int n=0;n<3;n++)if((mask^buttons)&(1<<n))world.input(n*2+!(mask&(1<<n)),0,p.x,p.y);
    buttons=mask;lastMove=t;
   }
-  if(t-lastPin>(moved?.035:.18)){
-   sampleValue=prefs.keep?0:[sampler sample];lastPin=t;
+  if(pinFilter.pending()||t-lastPin>(t-lastMove<.15?.025:.14)){
+   if(prefs.keep){pinFilter={};sampleValue=0;}
+   else sampleValue=pinFilter.accept([sampler sample],t,t-lastMove<.15);
+   lastPin=t;
    if(hidden&&CGCursorIsVisible()){[self releasePointer];[self refill];}
   }
   int options=(prefs.outline?1:0)|(prefs.effects?2:0)|(prefs.nap?4:0)|((prefs.keep||!hidden)?8:0)|(sampleValue==7?16:0);

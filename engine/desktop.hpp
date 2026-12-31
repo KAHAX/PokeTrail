@@ -13,30 +13,41 @@ inline double monitorHz(HMONITOR monitor){
 // A foreground app may explicitly capture/hide the pointer in a game
 // or presentation. Ordinary typing and shell hand-offs only temporarily
 // hide the system shape. Neither changes the pointer's screen position.
-inline bool immersiveCursor(POINT pt){
+inline bool immersiveCursor(POINT pt,HWND previous=nullptr,bool wasText=false){
  RECT bounds{},clip{};MONITORINFO mon{sizeof(mon)};
  auto window=GetForegroundWindow();
  if(GetClipCursor(&clip)&&(clip.right-clip.left<=2||clip.bottom-clip.top<=2))return true;
  if(!window||!GetWindowRect(window,&bounds)||!GetMonitorInfoW(MonitorFromPoint(pt,MONITOR_DEFAULTTONEAREST),&mon))return false;
  const RECT& r=mon.rcMonitor;
- return bounds.left<=r.left&&bounds.top<=r.top&&bounds.right>=r.right&&bounds.bottom>=r.bottom&&
-        !(GetWindowLongPtrW(window,GWL_STYLE)&WS_CAPTION);
+ if(bounds.left>r.left||bounds.top>r.top||bounds.right<r.right||bounds.bottom<r.bottom||
+    (GetWindowLongPtrW(window,GWL_STYLE)&WS_CAPTION))return false;
+ // Full-screen editors can hide the OS cursor for the entire time the
+ // user types. Keep the I-beam in its own window, never across an app
+ // switch or a pointer lock. A native edit may also have the mouse
+ // parked outside its text area. No keyboard monitoring is needed.
+ if(window==previous){
+  if(wasText)return false;
+  GUITHREADINFO info{sizeof(info)};
+  if(GetGUIThreadInfo(0,&info)&&info.hwndCaret)return false;
+ }
+ return true;
 }
 struct CursorSample {
  HCURSOR last=nullptr;
+ HWND lastWindow=nullptr;
  double seen=0;
  bool sample(double now,POINT& pos,HCURSOR& shape,bool& hidden){
   CURSORINFO info{sizeof(info)};
   bool ok=!!GetCursorInfo(&info);
-  if(ok&&(info.flags&CURSOR_SUPPRESSED)){last=nullptr;return false;}
+  if(ok&&(info.flags&CURSOR_SUPPRESSED)){last=nullptr;lastWindow=nullptr;return false;}
   hidden=!(ok&&info.hCursor&&(info.flags&CURSOR_SHOWING));
   if(!hidden){
-   seen=now;last=shape=info.hCursor;pos=info.ptScreenPos;return true;
+   seen=now;lastWindow=GetForegroundWindow();last=shape=info.hCursor;pos=info.ptScreenPos;return true;
   }
   // GetCursorPos also fails on an inaccessible input desktop. Never
   // synthesize a position or reuse coordinates from the last desktop.
-  if(!last||!GetCursorPos(&pos))return false;
-  if(now-seen>.24&&immersiveCursor(pos))return false;
+  if(!last||!GetCursorPos(&pos)){last=nullptr;lastWindow=nullptr;return false;}
+  if(now-seen>.24&&immersiveCursor(pos,lastWindow,last==LoadCursorW(nullptr,IDC_IBEAM)))return false;
   shape=last;return true;
  }
 };

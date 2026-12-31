@@ -6,6 +6,8 @@
 
 网站页脚的「源码」会在新标签页打开本仓库。点击上方「下载桌面端源码 ZIP」或选择 **Code → Download ZIP**，即可获取 Windows 和 macOS 源码、模型、缩略图、构建脚本和说明。要开发网页，请用 Git 克隆完整仓库。此项目是非官方同人作品，请仅在获得相关素材使用许可的范围内使用。
 
+**2.1.1** 修复全屏编辑器长按退格时伙伴消失的问题。Windows 会区分文字编辑、切换应用和鼠标锁定。Mac 测试版在系统临时隐藏文字指针时保留现有形状，并确认新形状后再过渡。
+
 **2.1.0** 同步更新 Windows、Mac 测试版和网页试用区。现在连续同向画五圈才触发转晕，伙伴会顺势再转一两圈，摇晃后倒地。Windows 改为在同一画面里绘制伙伴与形变轮廓，减少打字、经过图文和任务栏边缘时的跳闪。
 
 - **指针间距** 在伙伴原有位置上额外拉开 0 到 24 个逻辑像素，默认 +0。调整即时生效，长按抓取时会靠近圆点。桌面端自动保留设置。
@@ -34,7 +36,7 @@ open release/PokeTrail.app
 
 ## 第一次使用
 
-- **Windows 10 / 11 x64**　解压后把文件夹放在固定位置，从托盘退出旧版，双击 PokeTrail-2.1.0.exe。选择伙伴，关掉「保留系统指针」，点击「启用桌面指针」，打开「登录时自动启用」。点减号收进托盘，关闭按钮会退出。详见 [Windows 说明](docs/windows.txt)。
+- **Windows 10 / 11 x64**　解压后把文件夹放在固定位置，从托盘退出旧版，双击 PokeTrail-2.1.1.exe。选择伙伴，关掉「保留系统指针」，点击「启用桌面指针」，打开「登录时自动启用」。点减号收进托盘，关闭按钮会退出。详见 [Windows 说明](docs/windows.txt)。
 - **macOS 13+ 测试版**　在访达里解压，将整个 PokeTrail.app 放进「应用程序」。选择并启用伙伴，勾选「登录时自动启用」。若未注册成功，在「系统设置 › 通用 › 登录项与扩展」中添加一次。关闭设置窗口后从菜单栏爪印管理。详见 [Mac 说明](docs/macos.txt)。
 - **登录与退出**　设置一次后，进入当前账户时会在后台显示伙伴。3D 动画需要应用运行，系统的登录画面、锁屏和安全桌面沿用原指针。先关闭登录选项，再退出应用，便能恢复原来的使用方式。手动添加的登录项也需手动移除。
 - **发行状态**　Windows 未用商业发布者证书签名。Mac 安装包仅做了本地临时签名，未使用 Apple Developer ID，未经公证，也没有在 Mac 真机上验证。系统可能阻止打开。请核实来源并参阅 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。部分 Mac 系统保留原箭头，伙伴仍可跟随。
@@ -89,9 +91,9 @@ npm run build
 python web/offline.py dist out
 ~~~
 
-### 2.1.0 回归检查
+### 2.1.1 回归检查
 
-在 Windows 项目根目录运行以下命令。release 覆盖精确五圈、停顿和反向、额外旋转、伙伴间距、临时隐藏指针和版本比较。resize 检查实际绘制的颜色与过渡，recovery 验证八个角色的恢复，测试使用私有光标。正式站发布后再运行 feed 核对线上版本号。
+在 Windows 项目根目录运行以下命令。release 覆盖精确五圈、停顿和反向、额外旋转、伙伴间距、全屏编辑中临时隐藏指针、切换窗口与锁定鼠标、Mac 光标采样和版本比较。resize 检查实际绘制的颜色与过渡，recovery 验证八个角色的恢复，测试使用私有光标。正式站发布后再运行 feed 核对线上版本号。
 
 ~~~powershell
 .\engine\build.cmd test
@@ -185,8 +187,8 @@ foreach ($test in 'recovery','shell','sides','sparks','latch','boundary','held',
 .\check_login.cmd
 ..\source\switch_check.cmd
 ..\source\startup_check.cmd (Resolve-Path -LiteralPath ..\release\PokeTrail.exe).Path
-python encode.py ..\checks\PokeTrail-2.1.0.mp4 feature
-python encode.py ..\checks\PokeTrail-2.1.0.gif focus
+python encode.py ..\checks\PokeTrail-2.1.1.mp4 feature
+python encode.py ..\checks\PokeTrail-2.1.1.gif focus
 python encode.py ..\checks\PokeTrail-tumble.gif tumble
 python encode.py ..\checks\PokeTrail.gif
 python encode.py ..\checks\PokeTrail.mp4
