@@ -173,9 +173,24 @@
    enabled=true;mouse.first=true;previousHero=0;
    if(film)film.install(i,bytes);
  }
- function pick(i){
+ let choice=0,loadingSince=-1;
+ function pick(i,prepared=false){
    if(i<0||i>=6)return;
+   const token=++choice;
+   loadingSince=-1;
    if(active===i&&enabled){tap=1;return}
+   // Keep the current partner responsive while fetching the next one.
+   // A cache hit doesn't interrupt its animation or show a busy flash.
+   if(enabled&&!prepared&&!loaded.has(i)&&!failed){
+     loadingSince=clock();
+     TrailKit.model(i).then(()=>{
+       if(token===choice)pick(i,true);
+     }).catch(()=>{
+       if(token!==choice)return;
+       loadingSince=-1;notify('模型加载未完成，点击头像可以重试。');
+     });
+     return;
+   }
    const arrived=mouse.arrived;
    hide();mouse.arrived=arrived;active=i;enabled=false;heroReady=false;held=false;tap=wheelImpulse=0;
    stage.classList.remove('rendered','enter');
@@ -238,7 +253,7 @@
    }
    function send(e,a,x,y){if(theme===active)api.sendEvent(e,a,x,y)}
    function paint(t,x,y,w,h,pin,link,n){
-     if(theme!==active||t-prev>380)reset(x,y,n);
+     if(theme!==active||(prev&&t-prev>380))reset(x,y,n);
      const dt=prev?Math.min(.09,(t-prev)/1000):1/90;prev=t;
      const dpi=clamp(devicePixelRatio,1,1.75);
      if(n>displaySize||scale!==dpi||!displaySize){
@@ -247,7 +262,10 @@
        canvas.style.width=canvas.style.height=px(canvas.width/dpi);
      }
      const ox=Math.round(canvas.width*.5-x*dpi)/dpi,oy=Math.round(canvas.height*.5-y*dpi)/dpi;
-     api.followPet(x,y,dt,w,h,7|(link?16:0),pin,n,56,dpi,+distance.value);
+     // Keep a single, unobscured demo on screen while choosing actions.
+     // The live click point stays on top and remains fully responsive.
+     const quiet=canvas.id==='buddy'&&demo&&mouse.onControls;
+     api.followPet(x,y,dt,w,h,7|(link?16:0)|(quiet?32:0),pin,n,56,dpi,+distance.value);
      draw(ox,oy,dpi);canvas.style.transform='translate3d('+px(-ox)+','+px(-oy)+',0)';
      return api.status();
    }
@@ -268,7 +286,8 @@
    mouse.x=e.clientX;mouse.y=e.clientY;mouse.arrived=true;
    if(el instanceof Element){
      inPlay=deck.contains(el);
-     mouse.pin=flags.drag||grip.contains(el)||el===size?2:el===samples?1:0;
+     mouse.onControls=!!el.closest('.play-copy');
+     mouse.pin=flags.drag||grip.contains(el)||el===size||el===distance?2:el===samples?1:0;
      mouse.link=!mouse.pin&&!!el.closest('a,button,summary,[role="button"]');
    }
    if(!buddy||!enabled||flags.paused)return;
@@ -308,14 +327,15 @@
  function follow(t){
    if(flags.paused||modalOpen()||!enabled||!mouse.arrived||!buddy)return;
    if(mouse.first){buddy.reset(mouse.x,mouse.y,+size.value);mouse.first=false;hasPointer=true}
-   const slow=t-mouse.changed>1900&&!mouse.down&&!(lastBits&48);
+   const waiting=loadingSince>=0&&t-loadingSince>85;
+   const slow=!waiting&&t-mouse.changed>1900&&!mouse.down&&!(lastBits&(1024|2048|48));
    if(slow&&t-prevFollow<31)return;
    prevFollow=t;
-   lastBits=buddy.paint(t,mouse.x,mouse.y,document.documentElement.clientWidth,innerHeight,mouse.pin,mouse.link,+size.value);
+   lastBits=buddy.paint(t,mouse.x,mouse.y,document.documentElement.clientWidth,innerHeight,waiting?8:mouse.pin,!waiting&&mouse.link,+size.value);
    if(!body.classList.contains('live'))body.classList.add('live');
  }
- const lines={move:'移动鼠标，看看它怎么转身',tap:'单击一次，再连点两下',hold:'按住左键，慢慢拖动',roll:'滚动滚轮，连续翻转',spin:'朝同一方向，快速绕它画五圈'};
- let playAt=0,markers=new Set(),loading=false,playTime=0,noticed=false;
+ const lines={move:'移动鼠标，看看它怎么转身',tap:'单击一次，再连点两下',hold:'按住左键，慢慢拖动',roll:'滚动滚轮，连续翻转',wait:'圆点慢慢化开，伙伴也在等你',spin:'同向快速画圈，第 3、4 或 5 圈随机转晕'};
+ let playAt=0,spinAt=-1,markers=new Set(),loading=false,playTime=0,noticed=false;
  function resetDemo(){
    playAt=0;markers.clear();demo=null;
    all('[data-demo]').forEach(b=>b.setAttribute('aria-pressed','false'));
@@ -359,19 +379,22 @@
    if(!film||!loaded.has(active))return;
    const midX=width*.5,midY=height*.46,tier=Math.min(n,width*.23);
    if(!playAt){
-     playAt=t;playTime=t;markers.clear();
-     const start=demo==='spin'?midX-.73*tier:midX-.31*width;
-     pilot.reset(start,midY,tier);
+     playAt=t;playTime=t;spinAt=-1;markers.clear();
+     const start=demo==='spin'?midX-.73*tier:demo==='wait'?midX-.36*tier:midX-.31*width;
+     pilot.reset(start,midY+(demo==='wait' ? .15*tier : 0),tier);
    }
    const sec=(t-playAt)*.001;playTime=t;
-   if(sec>(demo==='spin'?7.25:demo?3.6:6.9)){resetDemo();return}
+   if(sec>(demo==='spin'?(spinAt<0?7.25:spinAt+4.48):demo==='wait'?5.12:demo?3.6:6.9)){resetDemo();return}
    let x=midX-.18*tier,y=midY+.15*tier;
    const send=(key,at,e,a=0)=>{
      if(sec>=at&&!markers.has(key)){pilot.send(e,a,x,y);markers.add(key)}
    };
    if(demo==='spin'){
-     const theta=Math.PI+Math.PI*2*Math.min(5.04,sec/.52);
+     const wrist=spinAt<0?sec:spinAt+.046*(1-Math.exp(-(sec-spinAt)/.046));
+     const theta=Math.PI+Math.PI*2*Math.min(5.10,wrist/.52);
      x=midX+Math.cos(theta)*tier*.73;y=midY+Math.sin(theta)*tier*.73;
+   }else if(demo==='wait'){
+     x=midX-.36*tier;
    }else if(demo==='tap'){
      x-=Math.max(0,.33-sec)*width*.74;
      send(0,.48,0);send(1,.56,1);send(2,1.6,0);send(3,1.68,1);send(4,1.79,0);send(5,1.87,1);
@@ -388,12 +411,14 @@
      y=midY+height*.135*Math.sin(a*2.59);
      if(!demo){send(1,2.18,0);send(2,2.27,1)}
    }
-   const bits=pilot.paint(t,x,y,width,height,0,false,tier);
+   const waiting=demo==='wait'&&sec>=.28&&sec<4.22;
+   const bits=pilot.paint(t,x,y,width,height,waiting?8:0,false,tier);
    if(demo==='spin'&&(bits&32)){
+     if(spinAt<0)spinAt=sec;
      if(bits&512)markers.add('landed');
-     const label=bits&512?'转晕了，休息一下':markers.has('landed')?'慢慢起身':bits&256?'摇摇晃晃…':'顺势再转一两圈';
+     const label=bits&512?'转晕了，休息一下':markers.has('landed')?'慢慢起身':'第 '+((bits>>12)&7)+' 圈 · 晕乎乎地打转';
      if(note.textContent!==label)note.textContent=label;
-   }else if(demo==='spin'&&sec>5.5)note.textContent='恢复跟随';
+   }else if(demo==='spin'&&spinAt>=0&&note.textContent!=='恢复跟随')note.textContent='恢复跟随';
    $('.placeholder').hidden=true;el.style.display='block';
  }
  function loop(t){

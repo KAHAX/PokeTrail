@@ -24,6 +24,7 @@ inline bool readModel(int i,const BYTE* data,unsigned n){
 }
 struct LiveScene {
  Pet pet;Paint canvas;
+ float presence=1;
  void reset(int id,float x,float y,float size){
   pet.cfg.theme=id;pet.cfg.size=clamp(int(size),Smallest,Biggest);
   pet.reset({x,y});
@@ -35,9 +36,17 @@ struct LiveScene {
   auto& cfg=pet.cfg;
   cfg.outline=flags&1;cfg.effects=flags&2;cfg.nap=flags&4;cfg.keep=flags&8;
   cfg.size=clamp(int(size),Smallest,Biggest);cfg.power=clamp(int(power),0,100);
-  pet.screen=desktop;pointer=clamp(pointer,0,6);
-  pet.advance(p,dt,flags&16,false,false,pointer==1,Pin(pointer));
+  bool busy=pointer==8;
+  pet.screen=desktop;pointer=busy?0:clamp(pointer,0,6);
+  pet.advance(p,dt,flags&16,false,busy,pointer==1,Pin(pointer));
+  // During an explicit preview the live companion can fade away over
+  // the controls. Keep the advancing pose and the hotspot independent.
+  bool controls=flags&32;
+  presence=follow(presence,controls?0.f:1.f,controls?33.f:22.f,dt);
+  float original=pet.opacity;
+  pet.opacity*=presence;
   canvas.begin(scale);pet.paint(canvas);
+  pet.opacity=original;
  }
 };
 }

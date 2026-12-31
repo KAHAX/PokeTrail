@@ -27,7 +27,7 @@
  }
  async function engine(bytes){
    const wasm=await WebAssembly.instantiate(bytes||await raw('lib/trail.wasm'),{wasi_snapshot_preview1:errors});
-   const api=wasm.instance.exports;api._initialize();
+   const api=wasm.instance.exports;api._initialize();api.seed?.(Math.floor(Math.random()*4294967296));
    const ready=new Set();
    const install=(i,b)=>{
      if(ready.has(i))return;

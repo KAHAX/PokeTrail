@@ -4,7 +4,7 @@ namespace trail {
 constexpr float W=720,H=634;
 enum Control{
  None,Backdrop,TitleBar,Stage,Minimize,Close,ThemeMode,
- SizeBar,StrengthBar,ToggleOutline,ToggleEffects,ToggleKeep,ToggleNap,Apply,ShowDizzy,ToggleLogin,DistanceBar,CheckUpdate,
+ SizeBar,StrengthBar,ToggleOutline,ToggleEffects,ToggleKeep,ToggleNap,Apply,ShowDizzy,ToggleLogin,DistanceBar,CheckUpdate,ShowWait,
  First=20,Last=First+5
 };
 struct Palette{
@@ -62,7 +62,8 @@ struct Studio{
  R box(int id)const{
   if(id>=First&&id<=Last)return rect(24.f+114*(id-First),330,102,97);
   switch(id){
-  case CheckUpdate:return rect(newer.empty()?336.f:282.f,12,newer.empty()?91.f:145.f,32);
+  case CheckUpdate:return rect(newer.empty()?260.f:206.f,12,newer.empty()?91.f:145.f,32);
+  case ShowWait:return rect(357,11,75,34);
   case ShowDizzy:return rect(438,11,116,34);
   case ThemeMode:return rect(566,10,38,36);
   case Minimize:return rect(616,9,38,37);
@@ -83,7 +84,7 @@ struct Studio{
  }
  int which(V p)const{
   if(!contains(box(Backdrop),p))return None;
-  for(int i:{Close,Minimize,ThemeMode,ShowDizzy,CheckUpdate,TitleBar,Stage,SizeBar,StrengthBar,DistanceBar,ToggleOutline,ToggleEffects,ToggleKeep,ToggleNap,ToggleLogin,Apply})
+  for(int i:{Close,Minimize,ThemeMode,ShowDizzy,ShowWait,CheckUpdate,TitleBar,Stage,SizeBar,StrengthBar,DistanceBar,ToggleOutline,ToggleEffects,ToggleKeep,ToggleNap,ToggleLogin,Apply})
    if(contains(box(i),p))return i;
   for(int i=First;i<=Last;i++)if(contains(box(i),p))return i;
   return Backdrop;
@@ -91,8 +92,8 @@ struct Studio{
  bool inside()const{return contains(box(Backdrop),mouse);}
  // Preview playback feeds a path to this panel's ordinary Pet. It has
  // no connection to Desktop, the system cursor or the user's preferences.
- bool playing=false;
- float demoTime=0,away=0;
+ bool playing=false,showWait=false;
+ float demoTime=0,away=0,caughtAt=0,playUntil=0;
  static constexpr float demoLength=7.22f;
  static V demoPoint(float t,V mid,float size){
   // The marker starts and ends near the pet's left paw. Ease the wrist
@@ -102,13 +103,14 @@ struct Studio{
   V v=dir(theta);v.y*=.89f;
   return mid+v*(size*.566f);
  }
- void demo(bool start){
-  playing=start;demoTime=away=0;previous=false;arrival=0;
+ void demo(bool start,bool wait=false){
+  playing=start;showWait=start&&wait;demoTime=away=caughtAt=0;previous=false;arrival=0;
+  playUntil=showWait?5.25f:demoLength;
   if(!start)return;
   pet.cfg=cfg;pet.cfg.keep=false;pet.cfg.size=119;
   pet.screen=box(Stage);
-  pet.reset(demoPoint(0,{360,197},float(pet.cfg.size)));
-  shownState=pendingState=L"快速绕圈";candidateAge=0;
+  pet.reset(showWait?V{323,204}:demoPoint(0,{360,197},float(pet.cfg.size)));
+  shownState=pendingState=showWait?L"等待加载":L"快速绕圈";candidateAge=0;
  }
  bool live()const{return !playing&&(pressed==Stage||(hover==Stage&&pressed==None));}
  bool pointerArea()const{return inside()&&contains(box(Stage),mouse);}
@@ -154,9 +156,9 @@ struct Studio{
  }
  void select(int i){
   if(!valid(i))return;
-  if(cfg.theme==i){if(playing){demo(true);return;}bounce=.52f;heroTime=0;return;}
+  if(cfg.theme==i){if(playing){demo(true,showWait);return;}bounce=.52f;heroTime=0;return;}
   cfg.theme=i;selectAge=0;heroTime=0;bounce=0;idleLife={};
-  if(playing)demo(true);
+  if(playing)demo(true,showWait);
   else{pet.cfg=cfg;pet.screen=box(Stage);pet.reset(mouse);}
   change();
  }
@@ -164,6 +166,7 @@ struct Studio{
   if(id>=First&&id<=Last){select(id-First);return;}
   switch(id){
   case CheckUpdate:if(onUpdate)onUpdate();return;
+  case ShowWait:if(pressed!=Stage)demo(true,true);return;
   case ShowDizzy:if(pressed!=Stage)demo(true);return;
   case Minimize:case Close:if(ui)ui(id);return;
   case ToggleLogin:if(onLogin)onLogin();return;
@@ -227,7 +230,7 @@ struct Studio{
   point({-999,-999});previous=false;
  }
  void keyboardStep(bool reverse){
-  const int list[]={First,First+1,First+2,First+3,First+4,Last,SizeBar,StrengthBar,DistanceBar,ToggleOutline,ToggleEffects,ToggleNap,ToggleKeep,ToggleLogin,Apply,ShowDizzy,CheckUpdate,ThemeMode,Minimize,Close};
+  const int list[]={First,First+1,First+2,First+3,First+4,Last,SizeBar,StrengthBar,DistanceBar,ToggleOutline,ToggleEffects,ToggleNap,ToggleKeep,ToggleLogin,Apply,CheckUpdate,ShowWait,ShowDizzy,ThemeMode,Minimize,Close};
   int n=int(std::size(list)),idx=0;
   if(keyboard){
    for(int i=0;i<n;++i)if(list[i]==focus)idx=i;
@@ -244,12 +247,22 @@ struct Studio{
   for(int i=0;i<5;++i)switches[i]=start?float(flags[i]):follow(switches[i],float(flags[i]),24,dt);
   if(playing){
    demoTime+=dt;
-   if(demoTime>=demoLength)demo(false);
+   if(demoTime>=playUntil)demo(false);
    else{
     pet.cfg.night=cfg.night;pet.cfg.outline=cfg.outline;pet.cfg.effects=cfg.effects;
-    V target=demoPoint(demoTime,{360,197},float(pet.cfg.size));
-    pet.advance(target,dt);
-    shownState=pet.dizzy.active()?state():demoTime<2.68f?L"快速绕圈":L"回过神";
+    if(showWait){
+     pet.advance({323,204},dt,false,false,demoTime>.32f&&demoTime<4.18f);
+     shownState=demoTime<4.36f?L"等待加载":L"加载完成";
+    }else{
+     float wrist=caughtAt>0?caughtAt+.046f*(1-exp(-(demoTime-caughtAt)/.046f)):demoTime;
+     V target=demoPoint(wrist,{360,197},float(pet.cfg.size));
+     pet.advance(target,dt);
+     if(!caughtAt&&pet.dizzy.active()){
+      caughtAt=demoTime;
+      playUntil=caughtAt+pet.dizzy.leadTime+Dizzy::duration+.86f;
+     }
+     shownState=pet.dizzy.active()?state():caughtAt>0?L"回过神":L"快速绕圈";
+    }
    }
   }
   bool testing=live();
@@ -277,13 +290,13 @@ struct Studio{
     shownState=pendingState;
   }else arrival=0;
   previous=testing||rim;
-  bool visible=previous||(playing&&demoTime<demoLength-.298f);
+  bool visible=previous||(playing&&demoTime<playUntil-.298f);
   liveEase=follow(liveEase,visible?1.f:0.f,visible?23.f:14.f,dt);
  }
  void title(Paint& g,const Palette& c){
   ball(g,{37,28},12.6f,c.ink,0xff5347,cfg.night?0x383c44:White);
   g.text(L"PokéTrail",{60,27.5f},19.3f,c.ink,1,Paint::Roman);
-  g.text(L"2.1.1",{151,29.1f},12,c.muted,1,Paint::Number);
+  g.text(L"2.2.0",{151,29.1f},12,c.muted,1,Paint::Number);
   {
    R r=box(CheckUpdate);V b=middle(r);bool hot=hover==CheckUpdate;
    if(hot||!newer.empty())g.fill(r,hot?c.track:c.cell,1,16);
@@ -292,13 +305,24 @@ struct Studio{
    g.text(label,{b.x+(newer.empty()?0.f:4.f),b.y},12.4f,hot||!newer.empty()?c.ink:c.gray,1,Paint::Medium,.5f);
   }
   {
+   R r=box(ShowWait);V b=middle(r);
+   bool hot=hover==ShowWait;
+   if(hot&&pressed==ShowWait)r=inset(r,1.f);
+   g.fill(r,hot?c.track:showWait?c.paper:c.cell,1,17);
+   C tone=showWait?c.deep:c.ink;
+   V center=b+V{-17.f,0};float a=showWait?demoTime*5.6f:-.7f;
+   V path[25];for(int i=0;i<25;i++)path[i]=center+dir(a+i*.207f)*5.85f;
+   g.shape(path,25,tone,1,1.7f);g.dot(path[24],1.62f,tone);
+   g.text(L"等待",{b.x+9.f,b.y-.6f},13.2f,tone,1,Paint::Medium,.5f);
+  }
+  {
    R r=box(ShowDizzy);V b=middle(r);
    bool hot=hover==ShowDizzy;
    if(hot&&pressed==ShowDizzy)r=inset(r,1.f);
    g.fill(r,hot?blend(c.paper,c.accent,.28f):c.paper,1,17);
    V a=b+V{-34.f,0.f};
    g.poly({a+V{-3.7f,-5.15f},a+V{4.6f,0},a+V{-3.7f,5.15f}},c.deep,1);
-   g.text(playing?L"再看一次":L"转晕彩蛋",{b.x+8.f,b.y-.6f},13.4f,c.deep,1,Paint::Title,.5f);
+   g.text(playing&&!showWait?L"再看一次":L"转晕彩蛋",{b.x+8.f,b.y-.6f},13.4f,c.deep,1,Paint::Title,.5f);
   }
   for(auto k:{ThemeMode,Minimize,Close}){
    V p=middle(box(k));
@@ -353,7 +377,7 @@ struct Studio{
   g.text(t.cn,{titleX-1,150},38.f,ink,1,Paint::Title);
   g.text(t.en,{titleX,192},22.f,ink,.73f,Paint::Number);
   arrowGlyph(g,{titleX+8,266},ink,.97f);
-  g.text(hover==ShowDizzy?L"松开按键，朝同一方向快画五圈":L"移入这里，试试跟随",{titleX+26,265.4f},13.6f,ink,.84f,Paint::Medium);
+  g.text(hover==ShowDizzy?L"松开按键，同向快速画 3～5 圈":hover==ShowWait?L"看看伙伴等加载时在做什么":L"移入这里，试试跟随",{titleX+26,265.4f},13.6f,ink,.84f,Paint::Medium);
   const float heights[]={198,187,201,199,196,215};
   const float heroX[]={471,488,498,487,489,500};
   const float angle[]={31,31,30,39,19,52};
@@ -395,7 +419,7 @@ struct Studio{
  }
  wstring state()const{
   if(pet.wheel.active())return cfg.theme==Turtle?L"缩壳":cfg.theme==Karp?L"翻身":L"滚动";
-  if(pet.dizzy.active())return pet.dizzy.age>1.54f?L"回过神":pet.dizzy.age<-Dizzy::stagger?L"原地打转":pet.dizzy.age<.1f?L"摇摇晃晃":L"转晕了";
+  if(pet.dizzy.active())return pet.dizzy.age>1.54f?L"回过神":pet.dizzy.down>.55f?L"转晕了":L"晕乎乎地打转";
   if(resizePin(edgeKind()))return L"调整大小";
   if(onText())return L"文本选择";
   if(pet.nap>0)return L"打盹";
@@ -437,9 +461,9 @@ struct Studio{
    g.dot({50,82},4,c.accent);g.circle({50,82},4.6f,c.deep,.66f,1);
    g.text(wstring(cfg.colors().cn)+L"   /   "+shownState,{63,82},13,c.deep,1,Paint::Medium);
    if(playing){
-    g.text(L"松开鼠标按键，绕着伙伴朝同一方向快速画五圈",{360,288},13.4f,c.deep,.94f,Paint::Medium,.5f);
+    g.text(showWait?L"系统忙碌时，伙伴会陪你等一会儿":L"松开按键，同向快速画圈，随机在第 3～5 圈转晕",{360,288},13.4f,c.deep,.94f,Paint::Medium,.5f);
    }else{
-    g.text(L"单击    双击    长按拖动    右键    滚轮    晃动    快绕五圈",{48,289},12.5f,c.deep,.83f,Paint::Medium);
+    g.text(L"单击    双击    长按拖动    右键    滚轮    晃动    快绕 3～5 圈",{48,289},12.5f,c.deep,.83f,Paint::Medium);
     R r=sample;float u=pet.letter.u;
     float y=middle(r).y;
     g.fill(r,c.bg,.59f,9.f);

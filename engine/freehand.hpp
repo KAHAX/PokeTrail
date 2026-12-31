@@ -20,13 +20,13 @@ inline void windingQA(){
     V q=c+ray+V{11.f*variety,-5.f*variety}*u;
     q=V{round(q.x*dpi),round(q.y*dpi)}/dpi;
     if(w.add(q,dt,n==1?1:(prev-q).len(),0,62)){
-     if(w.arc.laps*sign>0||t/period<4.8f)wrong++;
+     if(w.arc.laps*sign>0||t/period<w.target-.20f)wrong++;
      hits++;first=min(t,first);last=max(t,last);break;
     }
     prev=q;
    }
    total++;
-   if(period<.8f&&abs(w.completed)<Winding::threshold-.0002f){
+   if(period<.8f&&abs(w.completed)<w.target-.0002f){
     printf("winding miss %.3fs Hz%d d%d r%.0f variety%d laps%.2f\n",period,hz,sign,r,variety,w.completed);
    }
   }
@@ -40,8 +40,8 @@ inline void windingQA(){
 inline void unrelatedQA(){
  int cases=0,bad=0,failures[11]{};
  for(int hz:{30,60,125,165,240})for(int d:{-1,1})for(float radius:{22.f,53.f,108.f,155.f})
- for(int mode=0;mode<11;mode++)for(int k=0;k<5;k++){
-  Winding w;V prior{0,0};
+ for(int mode=0;mode<11;mode++)for(int k=0;k<5;k++)for(uint32_t dice:{0x6d2b79f5u,0x9e3779b8u,0x51f15eu}){
+  Winding w;w.dice=dice;V prior{0,0};
   float phase=k*1.2f,duration=.27f+.085f*k;
   for(int i=0;i<=int(2.66f*hz);i++){
    float t=float(i)/hz,turns=t/duration,u=d*tau*turns;
@@ -125,7 +125,7 @@ inline void tumbleOverlayQA(){
   printf("overlay %d px sign %d: gold in %d/%d frames at %.2f..%.2f s, missing %d, faults %d\n",
    s.size,dir,audit.shown,audit.count,audit.since,audit.until,audit.missing,audit.faults);
   require(audit.done&&!audit.missing&&!audit.faults&&audit.shown>17&&
-      audit.since>3.1&&audit.until<7.25&&audit.until-audit.since>1.0,"desktop tumble not clearly visible");
+      audit.since>1.83&&audit.until<7.25&&audit.until-audit.since>1.0,"desktop tumble not clearly visible");
  }
 }
 inline void twoWaysQA(){
@@ -171,7 +171,7 @@ inline void tumbleReel(bool audit){
    float idle=model(Turtle).clip(0).duration;
    float trim=round(cycle*.02f/idle)*idle-cycle*.02f;
    m.time+=trim*(smooth(.38f,1.19f,t)-smooth(.38f,1.19f,t-.01f));
-   if(n%(cycle*steps)==15)m.life.turn=6;
+   if(n%(cycle*steps)==15){m.life.turn=6;m.dizzy.turns.dice=0x51f15e;}
    m.advance(Studio::demoPoint(t,middlePoint,119),.01f);
    n++;
   }
@@ -190,7 +190,7 @@ inline void tumbleReel(bool audit){
        (t<2.68f?L"快速绕圈":L"恢复跟随");
   g.fill(rect(355,11,80,24),White,.72f,12);
   g.text(caption,{395,22.6f},12.2f,c.deep,1,Paint::Title,.5f);
-  g.text(L"松开鼠标按键，绕着伙伴朝同一方向快速画五圈",{224,226},12.3f,c.deep,.89f,Paint::Medium,.5f);
+  g.text(L"松开按键，同向快速画圈，随机在第 3～5 圈转晕",{224,226},12.3f,c.deep,.89f,Paint::Medium,.5f);
   m.paint(g,false,7);
   check(g.end());
   auto b=m.body.outlineBox;

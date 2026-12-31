@@ -29,6 +29,8 @@ copy /Y ..\checks\switchQA\PokeTrail-1.1.exe ..\checks\switchQA\PokeTrail-1.9.ex
 if errorlevel 1 exit /b 1
 copy /Y ..\checks\switchQA\PokeTrail-1.1.exe ..\checks\switchQA\PokeTrail-1.8.exe >nul
 if errorlevel 1 exit /b 1
+copy /Y ..\checks\switchQA\PokeTrail-1.1.exe ..\checks\switchQA\PokeTrail-2.1.1.exe >nul
+if errorlevel 1 exit /b 1
 copy /Y ..\checks\switchQA\PokeTrail-1.1.exe ..\checks\switchQA\PokeTrail-2.1.0.exe >nul
 if errorlevel 1 exit /b 1
 copy /Y ..\checks\switchQA\PokeTrail-1.1.exe ..\checks\switchQA\PokeTrail-2.0.1.exe >nul

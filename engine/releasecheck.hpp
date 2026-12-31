@@ -7,50 +7,56 @@ namespace trail {
 inline void thresholdQA(){
  int miss=0,early=0,n=0;
  float first=99,last=0;
- for(int hz:{30,60,120,144,165,240}) for(int d:{-1,1})
+ for(int wanted:{3,4,5})for(int hz:{30,60,120,144,165,240}) for(int d:{-1,1})
  for(float period:{.247f,.369f,.48f,.685f,.76f})
  for(float k:{.0f,.312f,.714f,1.553f,3.14f})
  for(float squeeze:{.64f,1.0f}){
-  Winding w;V prev=dir(k)*53;prev.y*=squeeze;w.seed(prev);float t=0,hit=0;
+  Winding w;w.dice=wanted==5?0x51f15eu:wanted==4?0x9e3779b8u:0x6d2b79f5u;V prev=dir(k)*53;prev.y*=squeeze;w.seed(prev);float t=0,hit=0;
   for(int i=1;i<=int(ceil(5.2f*period*hz));i++){
    t=float(i)/hz;float lap=t/period;
-   if(lap>5)lap=5;
+   if(lap>wanted)lap=float(wanted);
    V p=dir(k+d*lap*tau)*53;p.y*=squeeze;
    if(w.add(p,1.f/hz,(p-prev).len(),0,52)){
     first=min(first,lap);last=max(last,lap);hit=lap;break;
    }
    prev=p;
   }
-  if(hit<4.9998f&&hit>0){if(early++<5)printf("early %.5f hz%d d%d %.3f phase%.3f y%.2f\n",hit,hz,d,period,k,squeeze);}
+  if(hit<wanted-.0002f&&hit>0){if(early++<5)printf("early %.5f hz%d d%d %.3f phase%.3f y%.2f\n",hit,hz,d,period,k,squeeze);}
   if(!hit){if(miss++<6)printf("miss %.6f hz%d d%d %.3f phase%.3f y%.2f\n",w.completed,hz,d,period,k,squeeze);}
   n++;
  }
- printf("exact 5: miss %d early %d total %d first %.6f last %.6f\n",miss,early,n,first,last);
- require(!miss&&!early,"five full consecutive turns");
+ printf("random 3-5: miss %d early %d total %d first %.6f last %.6f\n",miss,early,n,first,last);
+ require(!miss&&!early,"full consecutive turns");
 }
 inline void sustainedQA(){
- for(int hz:{60,144,240})for(int side:{-1,1})for(int type=0;type<5;type++){
+ for(int wanted:{3,4,5})for(int hz:{60,144,240})for(int side:{-1,1})for(int type=0;type<5;type++){
   Winding winding;
+  winding.dice=wanted==5?0x51f15e:wanted==4?0x9e3779b8:0x6d2b79f5;
   V prev{43,0};winding.seed(prev);
   for(int i=1;i<hz*4;i++){
    float t=i/float(hz),lap=t/.5f;
-   if(type==0)lap=min(4.97f,lap);
-   if(type==1)lap=3-abs(min(lap,6.f)-3.f);
-   if(type==2)lap=min(lap,3.f)+clamp(lap-3.6f,0.f,3.f);
+   if(type==0)lap=min(wanted-.03f,lap);
+   if(type==1)lap=2.85f-abs(min(lap,5.7f)-2.85f);
+   if(type==2)lap=min(lap,2.96f)+clamp(lap-3.6f,0.f,2.96f);
    if(type==3)lap=min(lap,2.f);
-   if(type==4)lap=min(4.f,lap)+clamp(lap-4.66f,0.f,2.f);
+   if(type==4)lap=min(wanted-1.f,lap)+clamp(lap-wanted+.34f,0.f,2.f);
    V p=dir(lap*tau*side)*43.f;
    require(!winding.add(p,1.f/hz,(p-prev).len(),0,56),"interrupted or short turn");
    prev=p;
   }
  }
  int cases=0;
+ int distribution[3]{};Winding roll;
+ for(int i=0;i<3000;i++){int n=roll.draw();require(n>=3&&n<=5,"invalid turn target");distribution[n-3]++;}
+ printf("draws 3/4/5: %d/%d/%d\n",distribution[0],distribution[1],distribution[2]);
+ for(int n:distribution)require(n>860&&n<1140,"unbalanced turns");
  float least=10,most=0,reverse=0;
- for(int id=0;id<Count;id++)for(int hz:{60,144})for(int side:{-1,1})for(float offset:{0.f,1.3f,3.22f}){
+ for(int target=3;target<=5;target++)for(int id=0;id<Count;id++)for(int hz:{60,144})for(int side:{-1,1})for(float offset:{0.f,1.3f,3.22f}){
   Pet pet;pet.cfg.theme=id;pet.cfg.size=56;
   V center{427,302};
   auto pointer=[&](float lap){return center+dir(offset+side*lap*tau)*36.f;};
-  pet.reset(pointer(0));float after=0,sway=0;bool fell=false;
+  pet.dizzy.turns.dice=target==5?0x51f15e:target==4?0x9e3779b8:0x6d2b79f5;
+  pet.reset(pointer(0));float after=0,sway=0;bool fell=false,movingFall=false;
   for(int j=1;j<=int(hz*6.65f);j++){
    float lap=min(5.f,j/(.43f*hz));V p=pointer(lap);
    float prior=pet.path.yaw.a;
@@ -58,17 +64,18 @@ inline void sustainedQA(){
    require((pet.tip-p).len2()==0,"dizzy moved the hotspot");
    auto& d=pet.dizzy;
    if(!d.active())continue;
-   require(lap>=4.9998f&&d.side==-side,"early or reversed turn");
-   if(d.age<-Dizzy::stagger){
+   require(pet.anim.type!=Act::Glance,"idle interrupted recovery");
+   require(lap>=target-.0002f&&d.laps==target&&d.side==-side,"early or reversed turn");
+   if(d.age<=Dizzy::stop){
     float delta=d.side*wrap(pet.path.yaw.a-prior);
     after+=delta/tau;reverse=min(reverse,delta);
-   }else if(d.age<0){
-    sway=max(sway,abs(pet.view.roll));
-    require(abs(pet.view.fall)<.001f,"fell before staggering");
+    if(d.age<0&&d.rate>1.8f&&d.lights>.3f)sway=max(sway,abs(pet.view.roll));
+    if(d.age>.22f&&d.age<.42f&&d.rate>.85f&&abs(pet.view.fall)>.23f&&delta>0)movingFall=true;
+    if(d.age<.45f&&d.age+d.leadTime>.1f)require(d.rate>.45f,"stopped before landing");
    }
    fell|=d.down>.97f;
   }
-  require(after>.995f&&after<2.005f&&sway>.13f&&fell&&!pet.dizzy.active(),"coast, stagger or stand up");
+  require(after>1.81f&&after<3.18f&&sway>.085f&&movingFall&&fell&&!pet.dizzy.active(),"coast, stagger or stand up");
   least=min(least,after);most=max(most,after);cases++;
  }
  printf("coast %d cases, %.3f..%.3f additional turns, reverse %.6f rad\n",cases,least,most,reverse);
@@ -153,16 +160,28 @@ inline void transientQA(){
  require(filter.accept(-1,4.2,false)==1&&filter.accept(-1,5,false)==1,"Mac hidden text reset");
  require(filter.accept(-1,5.1,true)==0,"Mac stale shape after motion");
  require(filter.accept(2,5.2,true)==0&&filter.accept(2,5.21,true)==2,"Mac edge confirmation");
+ require(filter.accept(8,5.3,false)==2&&filter.accept(8,5.33,false)==8,"Mac loading confirmation");
+ require(filter.accept(-1,5.4,false)==8&&filter.accept(-1,5.85,false)==0,"Mac stuck busy cursor");
+ unsigned icon[::pt::tile*::pt::tile]{};
+ const unsigned palette[]={0xffee3030u,0xff23b339u,0xff334cffu,0xffffde31u};
+ for(int j=0;j<24;j++)for(int i=0;i<24;i++){
+  if(sq(i-11.5f)+sq(j-11.5f)<100)icon[j*24+i]=palette[(i<12)+2*(j<12)];
+ }
+ require(::pt::waitBall(icon),"Mac loading icon missed");
+ for(auto& pixel:icon)if(pixel)pixel=0xffeecd23;
+ require(!::pt::waitBall(icon),"Mac single colour cursor misread as loading");
+ for(int j=0;j<24;j++)for(int i=0;i<24;i++)icon[j*24+i]=palette[(i<12)+2*(j<12)];
+ require(!::pt::waitBall(icon),"Mac square artwork misread as loading");
  printf("full-screen typing 160 hidden samples, caret, pointer lock, app switch, suppression, 800 alternating text/arrow frames\n");
 }
 inline void versionQA(){
  using namespace releases;
- require(parse("2.1.1\n",6)==current&&parse("2.1.2\r\n",7)>current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
- for(auto s:{"","<html>","v2.2.0","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.1.2 https://example.invalid"})
+ require(parse("2.2.0\n",6)==current&&parse("2.2.1\r\n",7)>current&&parse("2.1.1",5)<current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
+ for(auto s:{"","<html>","v2.2.0","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.2.1 https://example.invalid"})
   require(!parse(s,strlen(s)),"invalid version accepted");
  Studio u;int clicked=0;u.onUpdate=[&](){clicked++;};
  for(bool dark:{false,true}){
-  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.1.2",5)):L"";
+  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.2.1",5)):L"";
   u.tick(.02f);V point=middle(u.box(CheckUpdate));u.press(point,1,false);u.release(point,1);
   Paint g;Surface surf;surf.create(g,720,634);g.begin();u.render(g);check(g.end());
   snap(dark?L"../checks/update-ready.png":L"../checks/update-idle.png",surf);

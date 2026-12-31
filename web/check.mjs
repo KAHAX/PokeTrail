@@ -9,6 +9,13 @@ const alignment=JSON.parse(read(join(root,'lib/runtime.js'),'utf8').match(/const
 const io={fd_close:()=>8,fd_seek:()=>8,fd_write:()=>8}
 const w=(await WebAssembly.instantiate(wasm,{wasi_snapshot_preview1:io})).instance.exports
 w._initialize()
+w.seed(0x51f15e)
+const targets=new Set()
+function arc(){
+ const op=new Int32Array(w.memory.buffer,w.commands(),w.commandCount()*10)
+ for(let k=0;k<op.length;k+=10)if(op[k]===2&&op[k+9]===116)return true
+ return false
+}
 for(let i=0;i<6;i++){
  const raw=inflateSync(read(join(root,'models/'+i+'.ptm')).subarray(4))
  let a=w.reserve(i,raw.length)
@@ -51,20 +58,50 @@ for(let i=0;i<6;i++){
     let n=62,mid=width/2,cy=165.6
     const spacing=width===310?24:0
     w.selectPet(i,mid-.73*n,cy,n,spacing)
-    let dizzy=false,stagger=false,down=false
+    let dizzy=false,stagger=false,down=false,caught=-1,overlap=false
     for(let j=0;j<rate*7.25;j++){
-      const theta=Math.PI+Math.PI*2*Math.min(5.04,j/rate/.52)
+      const sec=j/rate, wrist=caught<0?sec:caught+.046*(1-Math.exp(-(sec-caught)/.046))
+      const theta=Math.PI+Math.PI*2*Math.min(5.10,wrist/.52)
       w.followPet(mid+Math.cos(theta)*n*.73,cy+Math.sin(theta)*n*.73,1/rate,width,360,7,0,n,56,1.0,spacing)
       const bits=w.status()
-      if(bits&32){assert.ok(j/rate/.52>=4.999,'Dizzy before five laps');dizzy=true}
+      if((bits&32)&&!dizzy){
+        const target=(bits>>12)&7
+        targets.add(target)
+        assert.ok(target>=3&&target<=5)
+        assert.ok(sec/.52>=target-.0002&&sec/.52<target+.13,'Wrong number of laps: '+sec/.52+' expected '+target)
+        dizzy=true;caught=sec
+      }
+      if((bits&768)===768)overlap=true
       if(bits&256)stagger=true
       if(bits&512){assert.ok(stagger);down=true}
     }
     assert.equal(w.status()&32,0,'Did not recover')
-    spins+=dizzy&&stagger&&down
+    spins+=dizzy&&stagger&&down&&overlap
+    w.selectPet(i,mid-.36*n,cy,n,spacing)
+    for(let j=0;j<rate*5;j++){
+      const busy=j/rate>.28&&j/rate<4.22
+      w.followPet(mid-.36*n,cy,1/rate,width,360,7,busy?8:0,n,56,1.0,spacing)
+      assert.equal(!!(w.status()&1024),busy)
+      if(j/rate>.7&&j/rate<4.22)assert.ok((w.status()&2048)&&arc(),'missing wait loop')
+      if(j/rate>4.72)assert.ok(!(w.status()&2048)&&!arc(),'orphan wait loop')
+    }
    }
  }
  console.log('species',i,'hero bounds',[minX,minY,right,top].map(Math.round),'ms',cost,'spin',spins,'/ 6')
  assert.equal(spins,6)
 }
-console.log('PASS all six species, showcase and 36 spin trials')
+assert.deepEqual([...targets].sort(),[3,4,5])
+w.selectPet(1,142,166,62,0)
+for(let j=0;j<40;j++)w.followPet(142,166,1/60,540,350,7,8,62,56,1,0)
+w.selectPet(2,142,166,62,0)
+for(let j=0;j<45;j++){
+  w.followPet(142,166,1/60,540,350,7,0,62,56,1,0)
+  if(j<10)assert.ok(arc(),'load completion cut short the morph')
+}
+assert.ok(!arc())
+for(let k=0;k<40;k++)w.followPet(110,135,1/60,540,350,7|32,0,62,56,1,0)
+assert.equal(w.imageWidth(),0,'Second companion obscures preview controls')
+assert.ok(w.commandCount()>=4,'Missing live hotspot over controls')
+for(let k=0;k<30;k++)w.followPet(110,135,1/60,540,350,7,0,62,56,1,0)
+assert.ok(w.imageWidth()>0,'Companion did not return after leaving controls')
+console.log('PASS six species, showcase, 36 continuous 3/4/5-lap falls and 36 liquid waiting cycles')

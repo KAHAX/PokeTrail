@@ -5,6 +5,7 @@
 #include "footwork.hpp"
 #include "life.hpp"
 #include "dizzy.hpp"
+#include "wait.hpp"
 namespace trail {
 enum class Event{ Down,Up,Right,RightUp,Middle,MiddleUp,Wheel };
 enum class Act{ None,Press,Happy,Look,Dizzy,Drop,Jump,Glance,Wake };
@@ -51,7 +52,7 @@ struct Pet{
  Damped holdLagX,holdLagY,gripWeight,grabX,grabY,paceBlend,runBlend,beat,extension,gazePitch,sideCarry,tipCarry;
  // Six rigs, one simulation clock. Distal joints inherit a delayed
  // copy of their parent's motion so they can finish after the torso.
- WheelMotion wheel;Letter letter;Footwork feet;Mannerisms life;Dizzy dizzy;
+ WheelMotion wheel;Letter letter;Footwork feet;Mannerisms life;Dizzy dizzy;Waiting waiting;
  Damped recoil,freeBlend{1},sprint,tap,hoverLift,busyBlend,actionHeight,actionRoll,actionStretch,actionNear,flop;
  Heading rollFacing;
  Damped flex[7],pitchWave[7],earBase,earTip,earRoll,earTipRoll;
@@ -73,7 +74,9 @@ struct Pet{
  }
  void rebase(V p,bool button=false){
   auto rect=screen;auto settings=cfg;float dbl=dblTime;
+  uint32_t dice=dizzy.turns.dice;
   Body memory=move(body);*this=Pet{};body=move(memory);
+  dizzy.turns.dice=dice;
   screen=rect;cfg=settings;dblTime=dbl;
   id=cfg.theme;currentSize=float(cfg.size);
   initial=true;tip=previousDown=pressedAt=p;down=button;
@@ -178,7 +181,7 @@ struct Pet{
   else if(tip.y>screen.top+size*1.26f||tip.y>screen.bottom-size*1.04f)aim.y=-1;
   // Do not launch the side-step underneath an ongoing wheel stroke.
   bool engaged=wheel.active()||down||middleDown||rightDown;
-  dizzy.advance(path,tip,delta,size,dt,engaged);
+  dizzy.advance(path,tip,delta,size,dt,engaged,id);
   if(dizzy.active()&&anim.type==Act::Dizzy){rig.cut(.08f);anim={};}
   engaged=engaged||dizzy.active();
   if(engaged&&!path.movingHome)path.stillAge=min(path.stillAge,.274f);
@@ -269,7 +272,14 @@ struct Pet{
   if(down&&!dragging&&(p-pressedAt).len2()>sq(5.0f)&&held>.025f){dragging=true;rig.cut(.067f);}
   if(!previousLink&&link)hoverAge=0;
   previousLink=link;isBusy=busy;
-  letter.advance(cfg.keep?Pin::Dot:text?Pin::Beam:edge,dt);
+  letter.advance(cfg.keep||busy||waiting.visible()?Pin::Dot:text?Pin::Beam:edge,dt);
+  waiting.advance(busy,letter.u<=0,dt);
+  if(waiting.busy){
+   if(nap>0||anim.type==Act::Glance)wake();
+   // The waiting gesture has its own gaze, ear and foot timing. Do not
+   // freeze the normal idle gesture midway through an ear twitch.
+   idle=0;sinceGlance=0;
+  }
   // Crossing a line of text changes only the pointer. The character
   // stays the same size, on the same foot and on the same render clock.
   // Leave the pet at constant opacity across glyphs, images and typing.
@@ -284,6 +294,9 @@ struct Pet{
   linkAmount=follow(linkAmount,link?1.f:0.f,17,dt);
   anim.age+=dt;if(anim.age>=anim.duration)anim.type=Act::None;
   steer(diff,dt);
+  // A long coast can outlast the idle timer. Leave the recovery clear
+  // of an unrelated look-around clip while the pet gets back on its feet.
+  if(dizzy.active())sinceGlance=min(sinceGlance,2.5f);
   life.tick(id,idle,dt,path.coast);
   float wave=smooth(0,.053f,clickAge)*(1-smooth(.103f,.25f,clickAge));
   tap.to(wave,68.f,.77f,dt);
@@ -312,7 +325,8 @@ struct Pet{
     r.drive(r.a+mix(home,goal,weight),39.f,15.8f,dt/n,r.v,0.f);
    }
   }
-  busyBlend.to(isBusy?1.f:0.f,18.f,.95f,dt);
+  bool watching=waiting.busy&&!down&&!rightDown&&!middleDown&&anim.type==Act::None&&!dizzy.active()&&!wheel.active();
+  busyBlend.to(watching?1.f:0.f,watching?16.f:24.f,.98f,dt);
   hang=follow(hang,dragging?1.f:hold,18,dt);
   if(id==Bulb)whip.to(dragging?1.f:hold,down?21.f:27.f,.982f,dt);
   gripWeight.to(dragging?1.f:(id==Bulb||id==Ember?hold:0.f),id==Bulb&&!down?22.f:27.f,.96f,dt);
@@ -321,7 +335,7 @@ struct Pet{
   compose(dt);
  }
  bool activeDetail()const{
-  return dizzy.active()||(nap<.2f&&life.active());
+  return dizzy.active()||isBusy||waiting.visible()||busyBlend.x>.005f||(nap<.2f&&life.active());
  }
  float drawSize()const{return currentSize;}
  float reach()const{return tap.x+.055f*press;}
@@ -577,7 +591,6 @@ struct Pet{
   elongate+=-.088f*poke+.151f*recoil.x;
   tilt+=turn.x*.037f*run;
   ground-=.054f*size*hoverLift.x*(1-.78f*path.cam);
-  tilt+=busyBlend.x*.067f*sin(time*4);
   float moving=mix(path.cam, .69f+.21f*path.cam,haul);
   float idlePitch=cat?.093f:id==Bulb?.166f:.158f;
   const float high[]={.32f,.339f,.42f,.342f,.358f,.46f};
@@ -672,6 +685,7 @@ struct Pet{
    view.pitch+=.038f*flop.x;
   }
   life.apply(view,id,freeMotion*(1-roll)*(1-.65f*path.plant));
+  waiting.look(view,id,sat(busyBlend.x)*(1-.86f*pace)*(1-roll)*freeMotion,size,ground);
   if(roll>.00001f||wheel.active()){
    float angle=wheel.angle();
    rollPose(id,pose,view,roll,angle,wheel.bearing);

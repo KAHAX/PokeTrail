@@ -154,7 +154,7 @@ struct FeatureFilm {
   show(Turtle,origin,0);
  }
  void landing(float t){
-  title(false,L"转晕彩蛋",t<2.67f?L"松开按键，快速绕五圈":t<3.7f?L"顺势转圈":t<4.45f?L"摇摇晃晃":t<6.f?L"失去平衡，倒地":t<6.52f?L"撑地起身":L"恢复跟随");
+  title(false,L"转晕彩蛋",t<2.67f?L"同向快速转 3 到 5 圈":t<4.45f?L"晕乎乎地打转":t<6.f?L"失去平衡，倒地":t<6.52f?L"撑地起身":L"恢复跟随");
   for(int id=0;id<Count;id++){
    auto& theme=themes[id];auto& m=group[id];
    V origin{18.f+312*(id%3),62.f+236*(id/3)};

@@ -69,7 +69,7 @@ constexpr Cue runCues[]={
 };
 constexpr Cue more[]={
  {0,L"耳朵和尾巴",4},{2.56f,L"按住拖动",1},{4.83f,L"松手",0},
- {5.51f,L"快速绕五圈",0},{7.85f,L"顺势转圈",0},{8.86f,L"摇摇晃晃",4},{9.62f,L"转晕了",4},{11.12f,L"慢慢起身",4},{11.66f,L"恢复跟随",0}
+ {5.51f,L"快速绕 3 到 5 圈",0},{7.85f,L"晕乎乎地打转",0},{8.86f,L"晕乎乎地打转",4},{9.62f,L"转晕了",4},{11.12f,L"慢慢起身",4},{11.66f,L"恢复跟随",0}
 };
 inline V orbitPoint(float t,float begin,float duration,float centerY,float radius){
  float a=pi+5*tau*sat((t-begin)/duration);
@@ -115,7 +115,11 @@ inline void reelStep(Pet& m,int n,float hz,int scene,bool small,Trim phase={}){
  auto p=reelPath(t,scene,small);
  if(!n){
   m.reset(p);m.sinceGlance=0;
-  for(int i=0;i<int((small?3.44f:.56f)*hz);i++)m.advance(p,dt);
+  // This looping recording replays the same five-lap example. Match
+  // the leading breathing pose to the time left after the last input.
+  m.dizzy.turns.dice=0x51f15e;
+  int warm=int(round((small?loopFrames/loopRate-6.70f:.56f)*hz));
+  for(int i=0;i<warm;i++)m.advance(p,dt);
   return;
  }
  if(small){

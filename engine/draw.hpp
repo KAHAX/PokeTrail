@@ -86,7 +86,14 @@ inline void cheekArcs(Paint& g,const Body& body,const View& view,V origin,float 
  }
 }
 inline void Pet::paint(Paint& g,bool hardware,int slot){
- if(!initial||opacity<.002f)return;
+ if(!initial)return;
+ auto paintTip=[&](){
+  if(hardware||cfg.keep)return;
+  if(waiting.visible())waiting.paint(g,tip,themes[id].accent);
+  else if(previousLink)contact(g,tip,4.55f,themes[id].accent,1,true);
+  else pointerShape(g,tip,themes[id].accent,letter.form,letter.u);
+ };
+ if(opacity<.002f){paintTip();return;}
  float old=g.opacity;g.opacity*=opacity;
  auto transform=g.transform();V dst=anchor*g.scale+V{transform._31,transform._32};
  body.render(id,rig.pose,view,drawSize(),g.scale,{dst.x-round(dst.x),dst.y-round(dst.y)});
@@ -179,9 +186,6 @@ inline void Pet::paint(Paint& g,bool hardware,int slot){
   }
  }
  g.opacity=old;
- if(!hardware&&!cfg.keep){
-  if(previousLink)contact(g,tip,4.55f,themes[id].accent,1,true);
-  else pointerShape(g,tip,themes[id].accent,letter.form,letter.u);
- }
+ paintTip();
 }
 }

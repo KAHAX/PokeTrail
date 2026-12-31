@@ -47,7 +47,7 @@ inline void cursorQA(){
   d.enable(false);
   await([&](){return probe::restore>nr&&probe::activeRGB==base&&!probe::beamHeight;},"restoration");
  }
- // A partial native swap must restore all eight system cursor roles.
+ // A partial native swap must restore all system cursor roles.
  int restored=probe::beamRestores;
  probe::rejectShape=true;d.enable(true);
  await([&](){return probe::beamRestores>restored&&!probe::beamHeight&&probe::activeRGB==base;},"incomplete lease did not roll back");

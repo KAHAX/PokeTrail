@@ -15,7 +15,11 @@ struct Stencil {
  V center{(h+.5f)/unit,(h+.5f)/unit};
  // A small visible centre remains in the hardware cursor even if the
  // overlay or its render thread stalls. It fits inside every contour.
- if(code<0){
+ if(code==-2){
+  g.dot(center,1.44f,0x30252d);
+  g.dot(center,.94f,theme.accent);
+ }
+ else if(code<0){
   g.dot(center,1.73f,0x30252d);
   g.dot(center,1.08f,theme.accent);
  }
@@ -120,16 +124,25 @@ public:
  bool visible(HCURSOR h)const{
   if(!h||!prior||!pixels)return false;
   for(DWORD bg:{0ul,0xfffffful}){
-   std::fill_n(pixels,side*side,bg);
-   if(!DrawIconEx(dc,0,0,h,side,side,0,nullptr,DI_NORMAL))return false;
-   GdiFlush();
+   // DrawIconEx can transiently return FALSE with no last error when
+   // another process exits. Retry that read, never a transparent image.
+   bool drawn=false;
+   for(int attempt=0;attempt<3&&!drawn;attempt++){
+    if(attempt==1)SwitchToThread();
+    if(attempt==2)Sleep(1);
+    std::fill_n(pixels,side*side,bg);
+    drawn=!!DrawIconEx(dc,0,0,h,side,side,0,nullptr,DI_NORMAL);
+    GdiFlush();
+   }
+   if(!drawn)return false;
    for(int i=0;i<side*side;i++)if((pixels[i]&0xffffff)!=bg)return true;
   }
   return false;
  }
 };
-constexpr int cursorRoles=3+edgeKinds;
+constexpr int waitRole=3+edgeKinds,cursorRoles=waitRole+2;
 inline DWORD cursorRole(int i){
+ if(i>=waitRole)return i==waitRole?OCR_WAIT:OCR_APPSTARTING;
  return i==0?OCR_NORMAL:i==1?OCR_HAND:i==2?OCR_IBEAM:resizeRole(i-3);
 }
 inline HCURSOR systemShape(int i){
@@ -145,7 +158,8 @@ inline bool visibleRoles(){
 inline HCURSOR rescueCursor(int i,const CursorPixels& test){
  static constexpr const wchar_t* files[cursorRoles]={
   L"aero_arrow.cur",L"aero_link.cur",L"beam_r.cur",L"aero_ew.cur",
-  L"aero_ns.cur",L"aero_nwse.cur",L"aero_nesw.cur",L"aero_move.cur"};
+  L"aero_ns.cur",L"aero_nwse.cur",L"aero_nesw.cur",L"aero_move.cur",
+  L"aero_busy.ani",L"aero_working.ani"};
  wchar_t path[MAX_PATH]{};
  UINT n=GetWindowsDirectoryW(path,MAX_PATH);
  if(n&&n<MAX_PATH-40){
@@ -164,10 +178,10 @@ inline HCURSOR rescueCursor(int i,const CursorPixels& test){
  return CreateCursor(GetModuleHandleW(nullptr),0,0,32,32,mask,ink);
 }
 struct CursorPair{
- HCURSOR arrow=nullptr,link=nullptr,beam=nullptr,edges[edgeKinds]{};
+ HCURSOR arrow=nullptr,link=nullptr,beam=nullptr,edges[edgeKinds]{},loading[2]{};
  CursorPair(){load();}
  CursorPair(const CursorPair&)=delete;
- HCURSOR& slot(int i){return i==0?arrow:i==1?link:i==2?beam:edges[i-3];}
+ HCURSOR& slot(int i){return i==0?arrow:i==1?link:i==2?beam:i>=waitRole?loading[i-waitRole]:edges[i-3];}
  void load(){
   release();
   CursorPixels test;
@@ -189,23 +203,35 @@ struct CursorPair{
  }
  bool ok()const{
   for(auto h:edges)if(!h)return false;
+  for(auto h:loading)if(!h)return false;
   return arrow&&link&&beam;
  }
  bool restore(){
   // Windows reloads the current scheme (including .ani frames and hotspots).
   // CopyImage backups lose animation and may predate a theme change.
   bool reloaded=!!SystemParametersInfoW(SPI_SETCURSORS,0,nullptr,0);
-  CursorPixels test;
-  bool good=true;
-  for(int i=0;i<cursorRoles;i++){
-   if(reloaded&&test.visible(systemShape(i)))continue;
-   auto install=[&](HCURSOR h){
-    if(!test.visible(h)){if(h)DestroyCursor(h);return false;}
-    return SetSystemCursor(h,cursorRole(i))&&test.visible(systemShape(i));
-   };
-   if(!install(duplicateCursor(slot(i)))&&!install(rescueCursor(i,test)))good=false;
+  // A failed reload leaves our (visible) dots installed. Keep track of
+  // those roles separately from missing pixels. Only retry a failed role,
+  // never reload the scheme repeatedly or rewrite intact custom cursors.
+  unsigned pending=reloaded?0u:(1u<<cursorRoles)-1;
+  for(int pass=0;pass<3;pass++){
+   if(pass)Sleep(pass==1?8:24);
+   CursorPixels test;
+   for(int i=0;i<cursorRoles;i++){
+    unsigned bit=1u<<i;
+    if(!(pending&bit)&&test.visible(systemShape(i)))continue;
+    auto install=[&](HCURSOR h){
+     if(!test.visible(h)){if(h)DestroyCursor(h);return false;}
+     return SetSystemCursor(h,cursorRole(i))&&test.visible(systemShape(i));
+    };
+    if(install(duplicateCursor(slot(i)))||install(rescueCursor(i,test)))pending&=~bit;
+    else pending|=bit;
+   }
+   // Verify the entire set again, including animated roles, after the
+   // last replacement. A later change can invalidate an earlier sample.
+   if(!pending&&visibleRoles())return true;
   }
-  return good;
+  return false;
  }
  ~CursorPair(){release();}
 };
@@ -225,7 +251,7 @@ inline wstring module(){
 inline wstring guardName(DWORD id,DWORD salt){
  return L"Local\\PokeTrail.Cursor."+std::to_wstring(id)+L"."+std::to_wstring(salt);
 }
-// This small, windowless instance holds a copy of all eight prior shapes while
+// This small, windowless instance holds a copy of all ten prior shapes while
 // the normal pointer is leased. It exits on release or restores after a crash.
 inline int watchCursor(DWORD id,DWORD token){
  Handle parent(OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,id));if(!parent.h)return 5;
@@ -277,7 +303,7 @@ public:
    Stencil stencil;
    owns=true;
    for(int i=0;i<cursorRoles;i++){
-    HCURSOR h=stencil.make(i==1,theme,i>=2?-1:0);
+    HCURSOR h=stencil.make(i==1,theme,i>=waitRole?-2:i>=2?-1:0);
     if(!h||!SetSystemCursor(h,cursorRole(i))){release();return false;}
    }
   }catch(...){release();return false;}

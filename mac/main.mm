@@ -23,16 +23,29 @@ using namespace pt;
 @interface Cover:NSView {
 @public
  Showcase demo;
+ LiveScene example;
+ int previewMode;
+ float elapsed,caught;
  int speciesID;
  double last;
  BOOL tapped;
  int spin;
 }
+-(void)preview:(NSButton*)sender;
 @end
 @implementation Cover
 -(BOOL)isFlipped{return YES;}
--(void)mouseDown:(NSEvent*)event{tapped=YES;}
+-(void)preview:(NSButton*)sender{
+ previewMode=int([sender tag]);elapsed=0;caught=-1;last=0;tapped=NO;spin=0;
+ example.pet.dizzy.turns.dice=uint32_t(uint64_t(now()*1.e7));
+ example.pet.screen=rect(0,0,556,184);
+ if(previewMode==1)example.reset(speciesID,237,115,99);
+ else example.reset(speciesID,228,101,68);
+ [self setNeedsDisplay:YES];
+}
+-(void)mouseDown:(NSEvent*)event{previewMode=0;tapped=YES;}
 -(void)scrollWheel:(NSEvent*)event{
+ previewMode=0;
  double d=[event scrollingDeltaY];if(!d)d=[event scrollingDeltaX];
  if(abs(d)>.01)spin=d>0?4:8;
 }
@@ -46,6 +59,18 @@ using namespace pt;
  auto p=[self convertPoint:[[self window] mouseLocationOutsideOfEventStream] fromView:nil];
  double d=[[self window]backingScaleFactor];
  double t=now();float dt=last?float(t-last):.01f;last=t;
+ if(previewMode!=0){
+  dt=clamp(dt,.0001f,.06f);elapsed+=dt;
+  bool wait=previewMode==1;
+  float wrist=caught<0?elapsed:caught+.046f*(1-exp(-(elapsed-caught)/.046f));
+  V point=wait?V{237,115}:V{278,101}+dir(pi+tau*min(5.10f,wrist/.52f))*50;
+  int pin=wait&&elapsed>=.28f&&elapsed<4.22f?8:0;
+  example.frame(point,dt,example.pet.screen,7,pin,wait?99.f:68.f,56,float(d));
+  if(caught<0&&example.pet.dizzy.active())caught=elapsed;
+  render(ctx,example.canvas,0,0);
+  if(elapsed>(wait?5.12f:caught<0?7.25f:caught+4.48f))previewMode=0;
+  return;
+ }
  BOOL near=p.x>=0&&p.y>=0&&p.x<frame.size.width&&p.y<frame.size.height;
  float x=near?float((p.x-252)/258.):0,y=near?float((p.y-90)/117.):0;
  demo.show(speciesID,float(136*d),dt,x,y,spin|(tapped?1:0)|((near&&([NSEvent pressedMouseButtons]&1))?2:0));tapped=NO;spin=0;
@@ -58,6 +83,19 @@ using namespace pt;
 
 // Only public cursor images are compared. No windows or screen contents
 // are sampled. Unknown shapes fall back to a dot.
+static bool loadingIcon(NSImage* icon,NSPoint spot){
+ NSSize s=[icon size];
+ if(s.width<8||s.height<8||abs(spot.x/s.width-.5)>.22||abs(spot.y/s.height-.5)>.22)return false;
+ CGImageRef image=[icon CGImageForProposedRect:nullptr context:nil hints:nil];
+ if(!image)return false;
+ unsigned pixels[pt::tile*pt::tile]{};
+ auto space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);if(!space)return false;
+ auto ctx=CGBitmapContextCreate(pixels,pt::tile,pt::tile,8,pt::tile*4,space,
+  kCGImageAlphaPremultipliedFirst|kCGBitmapByteOrder32Little);
+ CGColorSpaceRelease(space);if(!ctx)return false;
+ CGContextDrawImage(ctx,CGRectMake(0,0,pt::tile,pt::tile),image);
+ CGContextRelease(ctx);return pt::waitBall(pixels);
+}
 @interface PinSampler:NSObject {
  NSData* signatures[32];
  NSPoint hotspots[32];
@@ -105,9 +143,10 @@ using namespace pt;
  form=0;
  for(int i=0;i<used;i++){
   if(abs(hotspots[i].x-spot.x)<.6&&abs(hotspots[i].y-spot.y)<.6&&[signatures[i] isEqualToData:bytes]){
-   form=kind[i];break;
+   form=kind[i];return form;
   }
  }
+ if(loadingIcon([c image],spot))form=8;
  return form;
 }
 @end
@@ -198,7 +237,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  if(manualCheck){
   manualCheck=NO;
   if(newer)[self show:nil];
-  else notify(v?@"已是最新版本":@"暂时无法检查更新",v?@"PokéTrail 2.1.1":@"请检查网络连接，稍后重试。");
+  else notify(v?@"已是最新版本":@"暂时无法检查更新",v?@"PokéTrail 2.2.0":@"请检查网络连接，稍后重试。");
  }
 }
 -(void)prepareMenu{
@@ -226,9 +265,14 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  panel=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,596,492)
   styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
   backing:NSBackingStoreBuffered defer:NO];
- [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.1.1   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
+ [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.2.0   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
  auto base=[panel contentView];
  portraitView=[[Cover alloc]initWithFrame:NSMakeRect(20,289,556,184)];[base addSubview:portraitView];
+ for(int i=0;i<2;i++){
+  auto b=[NSButton buttonWithTitle:(i?@"转晕彩蛋":@"等待") target:portraitView action:@selector(preview:)];
+  [b setFrame:NSMakeRect(470,427-33*i,95,29)];[b setFont:[NSFont systemFontOfSize:12.5]];
+  [b setTag:i+1];[base addSubview:b];
+ }
  for(int i=0;i<Count;i++){
   auto b=[[NSButton alloc]initWithFrame:NSMakeRect(18+i*94,193,89,84)];
   [b setBezelStyle:NSBezelStyleRegularSquare];[b setButtonType:NSButtonTypePushOnPushOff];
@@ -270,6 +314,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  overlay=[[TrailView alloc]initWithFrame:NSMakeRect(0,0,388,388)];[layer setContentView:overlay];
  overlay->live.pet.dblTime=clamp(float([NSEvent doubleClickInterval]),.2f,.81f);
  sampler=[PinSampler new];
+ overlay->live.pet.dizzy.turns.dice=uint32_t(uint64_t(now()*1.e7));
 }
 -(void)save{
  auto d=[NSUserDefaults standardUserDefaults];
@@ -301,7 +346,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 -(void)choose:(id)sender{
  int next=int([sender tag]);if(!valid(next))return;
  if(!pt::load(next)){notify(@"无法读取伙伴",@"请保留完整的 PokeTrail.app，重新解压后再试。");[self refill];return;}
- prefs.theme=next;portraitView->tapped=YES;
+ prefs.theme=next;portraitView->previewMode=0;portraitView->tapped=YES;
  [self save];[self refill];lastMove=now();
 }
 -(void)adjust:(NSSlider*)sender{
@@ -430,10 +475,11 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   if(asleep){[self schedule:2];return;}
   double t=now();
   bool visible=[panel isVisible]&&![panel isMiniaturized];
-  if(visible&&t-lastPose>=.031){
+  bool previewing=visible&&portraitView->previewMode;
+  if(visible&&t-lastPose>=(previewing?.014:.031)){
    lastPose=t;[portraitView setNeedsDisplay:YES];
   }
-  if(!running){[self schedule:visible?30:3];return;}
+  if(!running){[self schedule:previewing?60:visible?30:3];return;}
   V p=pointer();
   bool moved=(p-lastPoint).len2()>.00001f;
   if(moved)lastMove=t;
@@ -452,15 +498,15 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
    for(int n=0;n<3;n++)if((mask^buttons)&(1<<n))world.input(n*2+!(mask&(1<<n)),0,p.x,p.y);
    buttons=mask;lastMove=t;
   }
-  if(pinFilter.pending()||t-lastPin>(t-lastMove<.15?.025:.14)){
-   if(prefs.keep){pinFilter={};sampleValue=0;}
-   else sampleValue=pinFilter.accept([sampler sample],t,t-lastMove<.15);
+  if(pinFilter.pending()||t-lastPin>(t-lastMove<.15?.025:sampleValue==8?.047:.095)){
+   sampleValue=pinFilter.accept([sampler sample],t,t-lastMove<.15);
    lastPin=t;
    if(hidden&&CGCursorIsVisible()){[self releasePointer];[self refill];}
   }
-  int options=(prefs.outline?1:0)|(prefs.effects?2:0)|(prefs.nap?4:0)|((prefs.keep||!hidden)?8:0)|(sampleValue==7?16:0);
+  int pin=prefs.keep&&sampleValue!=8?0:sampleValue;
+  int options=(prefs.outline?1:0)|(prefs.effects?2:0)|(prefs.nap?4:0)|((prefs.keep||!hidden)?8:0)|(pin==7?16:0);
   world.pet.cfg.theme=prefs.theme;world.pet.cfg.distance=prefs.distance;
-  world.frame(p,dt,monitor,options,sampleValue==7?0:sampleValue,float(prefs.size),float(prefs.power),dpi);
+  world.frame(p,dt,monitor,options,pin==7?0:pin,float(prefs.size),float(prefs.power),dpi);
   int span=int(ceil(max(float(prefs.size),world.pet.currentSize)*5.8f/2))*2+124;
   double x=floor(p.x)-span*.5,y=floor(-p.y)-span*.5;
   overlay->tx=-x;overlay->ty=y+span;

@@ -59,6 +59,8 @@ void CGContextFillRect(CGContextRef,CGRect),CGContextClearRect(CGContextRef,CGRe
 void CGContextBeginPath(CGContextRef),CGContextClosePath(CGContextRef),CGContextFillPath(CGContextRef),CGContextStrokePath(CGContextRef);
 void CGContextMoveToPoint(CGContextRef,double,double),CGContextAddLineToPoint(CGContextRef,double,double);
 void CGContextDrawImage(CGContextRef,CGRect,CGImageRef);
+CGContextRef CGBitmapContextCreate(void*,size_t,size_t,size_t,size_t,CGColorSpaceRef,unsigned);
+void CGContextRelease(CGContextRef);
 CGDataProviderRef CGDataProviderCreateWithData(void*,const void*,size_t,void(*)(void*,const void*,size_t));
 void CGDataProviderRelease(CGDataProviderRef);
 extern const void* const kCGColorSpaceSRGB;
@@ -188,6 +190,7 @@ const NSUInteger NSImageLeft=2;
 -(void)setSize:(NSSize)size;
 -(NSSize)size;
 -(NSData*)TIFFRepresentation;
+-(CGImageRef)CGImageForProposedRect:(NSRect*)rect context:(NSGraphicsContext*)context hints:(id)hints;
 @end
 @interface NSView:NSObject
 -(instancetype)initWithFrame:(NSRect)rect;

@@ -115,8 +115,8 @@ kbd{display:inline-block;font:600 .88em/1.6 -apple-system,BlinkMacSystemFont,Ari
 .play-copy h3{font-size:2.15rem;font-weight:800;line-height:1.25;margin-bottom:16px}
 .play-copy p,.instructions p,.qa p,.confirmation p{line-height:1.85;color:var(--soft);font-size:1.025rem}
 .play-copy p{min-height:3.7em}
-.actions{margin:24px 0 38px;gap:7px;flex-wrap:wrap}
-.actions button{font-size:.935rem;font-weight:600;background:var(--paper);padding:9px clamp(12px,1.08vw,19px);border-radius:14px}
+.actions{margin:24px 0 38px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
+.actions button{min-width:0;white-space:nowrap;font-size:.935rem;font-weight:600;background:var(--paper);padding:9px 2px;border-radius:14px}
 .actions button:hover,.actions [aria-pressed=true]{background:var(--accent);color:#191a1e}
 .tune{gap:13px;font-size:.94rem;font-weight:600;white-space:nowrap}
 .tune + .tune{margin-top:17px}
@@ -267,7 +267,7 @@ dialog form button{position:fixed;top:14px;right:14px;z-index:4;width:44px;heigh
  .play-copy p{min-height:0}
  .play-copy h3{font-size:1.6rem;margin-bottom:7px}
  .actions{margin:20px 0 26px}
- .actions button{padding:8px 14px}
+ .actions button{padding:8px 2px}
  .playground{min-height:315px}
  .guide-art{margin:auto;width:min(100%,470px)}
  .guide{border-radius:22px}

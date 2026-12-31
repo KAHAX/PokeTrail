@@ -10,8 +10,17 @@ struct Winding {
  struct Point {V p;float dt=0,yaw=0;};
  struct Arc {V center;float radius=0,laps=0,yaw=0,age=0;};
  // The local fit follows a drifting wrist. Count turns separately so a
- // long gesture never requires retaining or repeatedly fitting five laps.
- static constexpr float horizon=1.12f,threshold=5.f;
+ // long gesture never requires retaining or repeatedly fitting every lap.
+ static constexpr float horizon=1.12f;
+ // One draw on the first convincing revolution. Never roll the dice
+ // again while the hand is crossing a particular threshold.
+ uint32_t dice=0x51f15eu;
+ int target=0;
+ int draw(){
+  if(!dice)dice=0x51f15eu;
+  dice^=dice<<13;dice^=dice>>17;dice^=dice<<5;
+  return 3+int(dice%3);
+ }
  static constexpr int capacity=168;
  array<Point,capacity> points{};
  int next=0,count=0;
@@ -20,7 +29,7 @@ struct Winding {
  V firstRay{},firstCenter{};
  float completed=0,runTime=0,backtrack=0,missing=0;
  V previousRay{};
- void forget(){completed=runTime=backtrack=missing=0;previousRay={};}
+ void forget(){completed=runTime=backtrack=missing=0;previousRay={};target=0;}
  void clear(){next=count=0;quiet=elapsed=turn=0;arc={};forget();}
  void seed(V p){points[0]={p,0,0};count=next=1;}
  bool track(float dt){
@@ -32,6 +41,7 @@ struct Winding {
   }
   V ray=back(0).p-arc.center;
   if(completed==0){
+   if(!target)target=draw();
    firstCenter=arc.center;
    completed=round(arc.laps)+atan2(ray.perp().dot(firstRay),ray.dot(firstRay))/tau;
    runTime=arc.age;
@@ -59,7 +69,7 @@ struct Winding {
   // Permit variations in speed within a lap, but not a succession of
   // unrelated slow arcs. The epsilon covers sub-pixel sampling noise.
   if(runTime>.86f*abs(completed)+.115f){forget();return false;}
-  return abs(completed)>=threshold-.0002f;
+  return target>0&&abs(completed)>=float(target)-.0002f;
  }
  const Point& back(int n)const{return points[(next-1-n+capacity)%capacity];}
  bool add(V p,float dt,float motion,float speed,float size){
@@ -67,7 +77,7 @@ struct Winding {
   if(quiet>.163f||motion>max(360.f,5.f*size)){clear();return false;}
   elapsed+=dt;turn+=speed*dt;
   if(motion<=.0001f)return false;
-  if(count&&elapsed<.008f&&abs(completed)<4.7f)return false;
+  if(count&&elapsed<.008f&&(!target||abs(completed)<float(target)-.3f))return false;
   points[next]={p,elapsed,turn};
   count=min(count+1,capacity);next=(next+1)%capacity;
   elapsed=turn=0;arc={};
@@ -199,15 +209,23 @@ struct Dizzy {
  float age=10,side=1,exit=1,heading=0,down=0,lock=0,hold=0,lights=0;
  float leadTime=0,carry=0,support=0,radius=0;
  float startAngle=0,startRate=0,coast=0,travel=0;
- static constexpr float stagger=.82f;
- // A monotone Hermite arc matches the entry velocity, winds in the
- // original direction through 1–2 extra turns and ends at zero velocity.
- void coastHeading(Heading& yaw)const{
-  if(!active()||exit>0||interrupted||age>=0)return;
+ int laps=0;
+ float angle=0,rate=0,imbalance=0;
+ static constexpr float touch=.494f,stop=.624f;
+ // Integrate one nonnegative angular velocity all the way THROUGH
+ // contact. The first term retains the measured wrist speed and the
+ // second carries the body. Their integrals are 1/5 and 11/20.
+ void momentum(){
   float t=sat((age+leadTime)/coast),u=1-t;
-  float angle=travel*t*t*(3-2*t)+startRate*coast*t*u*u;
+  float speed=(travel/coast-.2f*startRate)/.55f;
+  float a=(1-sq(sq(u))*u)*.2f;
+  angle=age>=stop?travel:coast*(startRate*a+speed*(t-a-.25f*sq(sq(t))));
+  rate=age>=stop?0.f:max(0.f,startRate*sq(sq(u))+speed*(1-sq(sq(u))-t*t*t));
+ }
+ void coastHeading(Heading& yaw)const{
+  if(!active()||exit>0||interrupted||age>stop+.12f)return;
   yaw.a=wrap(startAngle+side*angle);
-  yaw.v=side*u*(6*travel*t/coast+startRate*(1-3*t));
+  yaw.v=side*rate;
   yaw.filtered=0;
  }
  vector<Vec> contactPoints;
@@ -217,7 +235,7 @@ struct Dizzy {
  static constexpr float duration=2.08f;
  bool active()const{return age<duration&&exit<1.f;}
  void interrupt(){turns.clear();if(active())interrupted=true;}
- void advance(const Pursuit& p,V dot,V diff,float size,float dt,bool busy){
+ void advance(const Pursuit& p,V dot,V diff,float size,float dt,bool busy,int id){
   age=min(10.f,age+dt*(active()?1-ease(exit):1.f));
   search.sample(dot,p.feet,size,dt,busy||p.stillAge>.037f);
   if(!active()){
@@ -226,16 +244,18 @@ struct Dizzy {
     if(!turns.count&&diff.len2()>.0001f&&diff.len()<.85f*size)turns.seed(dot-diff);
     if(turns.add(dot,dt,diff.len(),p.yaw.v,size)){
      const auto& a=turns.arc;
-     side=signf(a.laps);heading=-side*.19f;
-     // Even if the marker laps the pet, let the body finish the turn
-     // under its own momentum before losing balance.
+     laps=turns.target;
+     constexpr float turnOver[]={.054f,.636f,.15f,.102f,.195f,.817f};
+     side=signf(a.laps);heading=-side*(.19f+turnOver[id]);
+     // Choose a forward landing bearing for this rig. No last-frame
+     // turn back towards the camera when the feet lose their grip.
      startAngle=p.yaw.a;
-     startRate=clamp(side*p.yaw.v,0.f,27.f);
+     startRate=clamp(side*p.yaw.v,0.f,32.f);
      travel=wrap((heading-startAngle)*side);
-     travel+=travel<0?2*tau:tau;
-     coast=clamp(1.48f*travel/(.53f*startRate+8.5f),.63f,1.23f);
-     startRate=min(startRate,2.65f*travel/coast);
-     leadTime=coast+stagger;
+     float extra=1.82f+.34f*smooth(9,22,startRate);
+     travel+=float(ceil(extra-travel/tau))*tau;
+     coast=clamp(1.39f*travel/(.55f*startRate+6.05f),1.41f,2.24f);
+     leadTime=coast-stop;
      age=dt-leadTime;exit=0;interrupted=false;
      spot=a.center;radius=a.radius;turns.clear();hasContact=false;
     }
@@ -261,15 +281,18 @@ struct Dizzy {
   float weight=sat(alignment.x);
   float local=search.amount(dot,size)*(1-weight);
   support=local+weight;center=mix(search.center,guide,weight/max(.00001f,support));
-  if(!active()){down=hold=lock=lights=carry=0;return;}
+  if(!active()){down=hold=lock=lights=carry=imbalance=rate=0;return;}
   float fade=1-ease(exit);
-  carry=side*fade*smooth(-leadTime,.068f-leadTime,age)*(1-smooth(-stagger-.21f,-stagger,age));
-  float fall=smooth(.158f,.486f,age);
+  momentum();
+  float elapsed=age+leadTime;
+  carry=side*fade*smooth(0,.082f,elapsed)*(1-smooth(-.03f,.41f,age));
+  imbalance=fade*smooth(0,.26f,elapsed)*(.46f+.54f*smooth(.12f,.76f,elapsed/coast))*(1-smooth(.145f,touch,age));
+  float fall=smooth(.048f,.484f,age);
   float up=smooth(1.53f,1.998f,age);
-  hold=fade*smooth(0,.187f,age)*(1-smooth(1.533f,2.072f,age));
+  hold=fade*smooth(-.165f,.266f,age)*(1-smooth(1.533f,2.072f,age));
   down=fade*fall*(1-up);
-  lock=fade*smooth(-stagger-.19f,-stagger,age)*(1-smooth(1.539f,1.97f,age));
-  lights=fade*smooth(-stagger+.14f,-stagger+.39f,age)*(1-smooth(1.465f,1.81f,age));
+  lock=fade*smooth(-.19f,.42f,age)*(1-smooth(1.539f,1.97f,age));
+  lights=fade*smooth(.085f,.37f,elapsed)*(1-smooth(1.465f,1.81f,age));
  }
  void pose(const Rig& m,Pose& q,int id)const{
   if(!active()||hold<.00001f)return;
@@ -278,14 +301,14 @@ struct Dizzy {
   }
   // A brief search for balance, then the knees buckle. Let the head
   // and soft extremities follow the torso, reversing the timing on rise.
-  m.sample(q,511,.105f+.5f*smooth(.0f,1.89f,age),hold*(1-down)*.64f);
+  m.sample(q,511,.105f+.5f*smooth(-.18f,1.89f,age),hold*(1-down)*.51f);
   const auto& rest=forms(id).rest[side>0];
   for(int i=0;i<m.nb;i++){
    int tag=m.bones[i].tag;
    bool late=tag==4||tag==5||tag==12;
    bool neck=tag==1||tag==10;
    float delay=late?.115f:neck?.05f:0;
-   float flop=smooth(.127f+delay,.434f+delay,age);
+   float flop=smooth(.034f+delay,.425f+delay,age);
    float push=smooth(1.525f+delay*.8f,1.953f+delay*.43f,age);
    if(id==Turtle&&tag==5){
     // Sweep the tail clear before the shell tips onto its back.
@@ -306,27 +329,37 @@ struct Dizzy {
   float h=hold,fade=1-ease(exit);
   // Feet try to catch the weight first. The head and ears lag the
   // torso, then follow it down as the knees give way.
-  float phase=(age+stagger)*11.9f;
-  float sway=side*fade*smooth(-stagger-.12f,-stagger+.13f,age)*(1-smooth(.01f,.215f,age));
+  // Keep the wobble phase on the rotating body. As it slows, the
+  // support orbit opens out into a last step on the falling side.
+  float phase=(angle-travel)*.92f+2.21f;
+  float sway=side*imbalance;
   float lean=sway*sin(phase);
-  anchor+=V{.086f*lean,.026f*abs(sway)*sq(sin(phase))}*size;
-  v.roll+=.226f*lean;
-  v.yaw+=.19f*sway*sin(phase-.56f);
-  v.pitch+=.071f*abs(sway)*sin(phase*2-.2f);
-  v.detail.headRoll+=.162f*sway*sin(phase-.84f);
-  v.detail.headPitch+=.096f*abs(sway)*sin(phase*2-.78f);
-  v.detail.earTilt+=.143f*sway*sin(phase-1.24f);
-  v.detail.paw+=.46f*sway*sin(phase+.62f);
-  v.tailYaw+=.25f*sway*sin(phase-1.1f);
+  float load=at(age,.042f,.146f)*h;
+  anchor+=V{.076f*lean,.039f*imbalance*cos(phase)+.023f*imbalance*sq(sin(phase))}*size;
+  v.roll+=.24f*lean;
+  v.pitch+=.11f*imbalance*cos(phase-.24f);
+  v.headYaw-=.17f*sway;
+  v.detail.headRoll+=.164f*sway*sin(phase-.83f);
+  v.detail.headPitch+=.105f*imbalance*cos(phase-.78f);
+  v.detail.earTilt+=.169f*sway*sin(phase-1.11f);
+  v.detail.paw+=.60f*sway*sin(phase+.62f);
+  v.tailYaw+=.30f*sway*sin(phase-1.01f);
+  if(id<=Ember){
+   // Countersteps alternate under the body. A trailing foot loses
+   // contact earlier than the leading one on the final half turn.
+   for(int j=0;j<(id==Bulb?4:2);j++){
+    float a=angle*1.47f+(j%2)*pi+(j>=2?pi:0);
+    float raise=sq(max(0.f,sin(a)))*imbalance*(1-h);
+    v.detail.toe[j]+=Vec{side*.026f*cos(a),-.028f,.042f}*raise;
+    v.detail.flex[j]-=.18f*raise;
+   }
+  }
   if(h<.00001f)return;
-  float load=at(age,.157f,.071f)*h;
-  float toss=smooth(.16f,.494f,age);
-  float fall=toss*(.44f+.56f*toss)*fade;
+  float toss=smooth(-.06f,touch,age);
+  float fall=toss*(.35f+.65f*toss)*fade;
   float brace=at(age,1.568f,.089f)*h;
   float stand=smooth(1.589f,1.987f,age);
   float landed=fall*(1-stand);
-  constexpr float turnOver[]={.054f,.636f,.15f,.102f,.195f,.817f};
-  v.yaw-=side*turnOver[id]*landed;
   float hit=at(age,.493f,.046f)*h;
   float rebound=at(age,.591f,.064f)*h;
   float settle=at(age,.69f,.065f)*h;
@@ -352,7 +385,7 @@ struct Dizzy {
    constexpr float height[]={.344f,.385f,.428f,.361f,.319f};
    float x=towardBack[id];
    v.axle={-x,side*sqrt(1-x*x),0};
-   v.fall=angle[id]*landed-.165f*load+.071f*hit-
+   v.fall=angle[id]*landed+.103f*load+.071f*hit-
           (id==Turtle?.158f:.072f)*rebound+.023f*settle+.062f*brace;
    v.pitch=mix(v.pitch,mix(.31f,height[id],down),h);
    d.earPitch+=.127f*hit-.171f*rebound+.073f*settle;
@@ -392,7 +425,7 @@ struct Dizzy {
   // soft tissue compression absorbs the last bit of downward momentum.
   constexpr float baseline[]={.138f,.151f,.159f,.147f,.188f,.056f};
   constexpr float shift[]={.136f,.105f,.147f,.132f,.126f,.043f};
-  float dx=side*(shift[id]*landed-.039f*load+.016f*hit-.014f*brace);
+  float dx=side*(shift[id]*landed+.026f*load+.016f*hit-.014f*brace);
   float dy=baseline[id]+offset+.016f*hit-.012f*rebound+.003f*settle;
   if(id==Mew)dy-=.168f*(1-landed);
   if(id==Karp)dy-=.053f*at(age,.342f,.095f);

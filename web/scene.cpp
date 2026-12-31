@@ -8,6 +8,7 @@ vector<unsigned> rgba;
 Showcase hero;
 }
 #define ENTRY(name) extern "C" __attribute__((export_name(#name)))
+ENTRY(seed) void seed(unsigned n){scene.pet.dizzy.turns.dice=n;}
 ENTRY(reserve) BYTE* reserve(int i,unsigned count){
  if(!valid(i)||count!=assetChecks[i][0])return nullptr;
  bytes.resize(count);return bytes.data();
@@ -16,7 +17,13 @@ ENTRY(install) int install(int i){return readModel(i,bytes.data(),unsigned(bytes
 ENTRY(selectPet) int selectPet(int i,float x,float y,int size,int distance){
  if(!valid(i)||!model(i).nb)return 0;
  scene.pet.cfg.distance=clamp(distance,0,MaxDistance);
- scene.reset(i,x,y,float(size));return 1;
+ // Keep the pointer's liquid contour alive across a model download,
+ // while discarding every pose and gesture of the previous character.
+ bool swapping=scene.pet.initial&&scene.pet.id!=i&&scene.pet.waiting.visible();
+ auto indicator=scene.pet.waiting;
+ scene.reset(i,x,y,float(size));
+ if(swapping)scene.pet.waiting=indicator;
+ return 1;
 }
 ENTRY(sendEvent) void sendEvent(int e,float a,float x,float y){scene.input(e,a,x,y);}
 ENTRY(followPet) void followPet(float x,float y,float dt,float width,float height,int flags,int pin,float size,float power,float scale,int distance){
@@ -48,5 +55,6 @@ ENTRY(sprite) const unsigned* sprite(){
 }
 ENTRY(status) int status(){const auto& p=scene.pet;
  return p.id|(p.down?8:0)|(p.wheel.active()?16:0)|(p.dizzy.active()?32:0)|(p.nap>1?64:0)|(p.idle>2?128:0)|
-  (p.dizzy.active()&&p.dizzy.age>=-Dizzy::stagger?256:0)|(p.dizzy.down>.4f?512:0);
+  (p.dizzy.imbalance>.02f?256:0)|(p.dizzy.down>.4f?512:0)|(p.isBusy?1024:0)|
+  (p.waiting.visible()?2048:0)|(p.dizzy.laps<<12);
 }

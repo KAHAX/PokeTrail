@@ -158,7 +158,7 @@ class Desktop {
   Handle timer=preciseTimer();
   std::unique_ptr<Paint> g;
   std::unique_ptr<Surface> s;
-  Pet m;
+  Pet m;m.dizzy.turns.dice=uint32_t(uint64_t(seconds()*1.e7));
   m.dblTime=clamp(GetDoubleClickTime()*.001f,.2f,.81f);
   Region region;
   bool enabled=false,kept=false,prevKeep=false;
@@ -259,7 +259,7 @@ class Desktop {
    bool busy=shape==LoadCursorW(nullptr,IDC_WAIT)||shape==LoadCursorW(nullptr,IDC_APPSTARTING);
    bool text=shape==LoadCursorW(nullptr,IDC_IBEAM);
    Pin edge=systemEdge(shape);
-   bool drawPin=!kept&&(text||resizePin(edge)||(hidden&&(classic||link)));
+   bool drawPin=!kept&&(busy||text||resizePin(edge)||(hidden&&(classic||link)));
    bool precise=text||resizePin(edge);
    if(!classic&&!link&&!busy&&!precise){
     for(auto id:{IDC_CROSS,IDC_NO,IDC_UPARROW})
@@ -274,7 +274,7 @@ class Desktop {
    m.advance(p,elapsed,link,precise,busy,text,edge);
    // Preserve the departing contour while it contracts into the
    // native dot. Never paint over an application's private pointer.
-   drawPin|=!kept&&classic&&m.letter.u>0;
+   drawPin|=!kept&&((classic&&m.letter.u>0)||((classic||link)&&m.waiting.visible()));
    bool seenL=false,seenR=false,seenM=false;
    while(!input.empty()){
     auto event=input.front();input.pop_front();

@@ -12,6 +12,7 @@ inline std::atomic<bool> textArea{false},rejectShape{false};
 inline std::atomic<int> markExtent{0},inkChanges{0};
 inline std::atomic<uint32_t> inkCenter{0};
 inline std::atomic<bool> watchInk{false},suppressed{false};
+inline std::atomic<int> loading{0},waitWrites{0},waitRestores{0},failWait{-1};
 inline std::atomic<int> sized{-1},misses{0},rejectEdge{-1};
 inline std::atomic<uint32_t> edgeColor[5]{};
 inline std::atomic<int> resizes[5]{},edgeRestores[5]{},edgeExtent[5]{};
@@ -47,7 +48,7 @@ inline C getCenter(HCURSOR c,bool verify=false,int* span=nullptr,int* extent=nul
  if(info.hbmColor)DeleteObject(info.hbmColor);
  return center&0xffffff;
 }
-// Seed the eight original roles with independent private cursors. A
+// Seed the ten original roles with independent private cursors. A
 // running earlier release may already own the real Windows arrow and
 // I-beam. Never infer restoration from what the user has installed.
 constexpr C savedArrow=0x12364a,savedHand=0x714922,savedBeam=0x635490;
@@ -72,21 +73,25 @@ struct PrivateRole{
 };
 inline HCURSOR baseline(HINSTANCE module,LPCWSTR shape){
  static PrivateRole arrow(savedArrow),hand(savedHand),beam(savedBeam);
+ static PrivateRole wait(0x3867ab),work(0x823abc);
  static PrivateRole original[5]={PrivateRole(0x174861),PrivateRole(0x174862),PrivateRole(0x174863),PrivateRole(0x174864),PrivateRole(0x174865)};
  if(!module){
   for(int i=0;i<5;i++)if(shape==edgeIds[i])return original[i].h;
   if(shape==IDC_ARROW)return arrow.h;
   if(shape==IDC_HAND)return hand.h;
   if(shape==IDC_IBEAM)return beam.h;
+  if(shape==IDC_WAIT)return wait.h;
+  if(shape==IDC_APPSTARTING)return work.h;
  }
  return LoadCursorW(module,shape);
 }
 // A real Win32 handle can contain zero visible pixels. Keep the full
 // round trip private, including a partial or rejected scheme reload.
-constexpr DWORD roleIds[]={OCR_NORMAL,OCR_HAND,OCR_IBEAM,OCR_SIZEWE,OCR_SIZENS,OCR_SIZENWSE,OCR_SIZENESW,OCR_SIZEALL};
+constexpr DWORD roleIds[]={OCR_NORMAL,OCR_HAND,OCR_IBEAM,OCR_SIZEWE,OCR_SIZENS,OCR_SIZENWSE,OCR_SIZENESW,OCR_SIZEALL,OCR_WAIT,OCR_APPSTARTING};
+constexpr int savedRoles=int(std::size(roleIds));
 struct TrialScheme {
- HCURSOR slots[8]{};
- int blankOnReload=0,writes=0,refused=0;
+ HCURSOR slots[savedRoles]{};
+ int blankOnReload=0,writes=0,refused=0,delayRole=-1,failuresLeft=0;
  bool rejectReload=false;
  static HCURSOR blank(){
   BYTE mask[128],ink[128]{};memset(mask,0xff,sizeof(mask));
@@ -97,7 +102,7 @@ struct TrialScheme {
   slots[i]=h;
  }
  void reset(int blankMask){
-  for(int i=0;i<8;i++){
+  for(int i=0;i<savedRoles;i++){
    auto h=baseline(nullptr,MAKEINTRESOURCEW(roleIds[i]));
    replace(i,(blankMask&(1<<i))?blank():static_cast<HCURSOR>(CopyImage(h,IMAGE_CURSOR,0,0,0)));
   }
@@ -105,16 +110,24 @@ struct TrialScheme {
  ~TrialScheme(){for(auto h:slots)if(h)DestroyCursor(h);}
 };
 inline thread_local TrialScheme* trial=nullptr;
+inline thread_local int failedReads=0;
+inline BOOL drawSample(HDC dc,int x,int y,HICON icon,int w,int h,UINT frame,HBRUSH brush,UINT flags){
+ if(failedReads>0){failedReads--;SetLastError(ERROR_SUCCESS);return FALSE;}
+ return DrawIconEx(dc,x,y,icon,w,h,frame,brush,flags);
+}
 inline HCURSOR privateCursor(HINSTANCE module,LPCWSTR shape){
- if(!module&&trial)for(int i=0;i<8;i++)if(shape==MAKEINTRESOURCEW(roleIds[i]))return trial->slots[i];
+ if(!module&&trial)for(int i=0;i<savedRoles;i++)if(shape==MAKEINTRESOURCEW(roleIds[i]))return trial->slots[i];
  return baseline(module,shape);
 }
 inline std::atomic<int> linkRestores{0},wrongRestores{0};
 inline array<C,Count> hoverColors{};
 inline BOOL apply(HCURSOR h,DWORD id){
  if(!h)return FALSE;
- if(trial)for(int i=0;i<8;i++)if(id==roleIds[i]){
+ if(trial)for(int i=0;i<savedRoles;i++)if(id==roleIds[i]){
   trial->writes++;
+  if(trial->delayRole==i&&trial->failuresLeft>0){
+   trial->failuresLeft--;DestroyCursor(h);return FALSE;
+  }
   if(trial->refused&(1<<i)){DestroyCursor(h);return FALSE;}
   trial->replace(i,h);return TRUE;
  }
@@ -126,6 +139,11 @@ inline BOOL apply(HCURSOR h,DWORD id){
   if(c==C(0x174861+i))edgeRestores[i]++;
   else if(c==savedArrow||c==savedHand||c==savedBeam||(c>=0x174861&&c<=0x174865))wrongRestores++;
   else resizes[i]++;
+ }
+ if(id==OCR_WAIT||id==OCR_APPSTARTING){
+  if(failWait==int(id)){failWait=-1;DestroyCursor(h);return FALSE;}
+  if(getCenter(h)==(id==OCR_WAIT?0x3867ab:0x823abc))waitRestores++;
+  else{require(getCenter(h)==activeRGB,"loading cursor lost the partner accent");waitWrites++;}
  }
  if(id==OCR_IBEAM){
   if(rejectShape.exchange(false)){DestroyCursor(h);return FALSE;}
@@ -172,7 +190,7 @@ inline BOOL info(CURSORINFO* ci){
  int edge=sized;
  if(suppressed){ci->flags=CURSOR_SUPPRESSED;ci->hCursor=nullptr;return TRUE;}
  if(misses>0){misses--;ci->flags=0;ci->hCursor=nullptr;ci->ptScreenPos={mouseX,mouseY};return TRUE;}
- ci->flags=CURSOR_SHOWING;ci->hCursor=privateCursor(nullptr,edge>=0?edgeIds[edge]:textArea?IDC_IBEAM:IDC_ARROW);ci->ptScreenPos=syntheticMouse?syntheticMouse():POINT{mouseX,mouseY};return TRUE;
+ ci->flags=CURSOR_SHOWING;ci->hCursor=privateCursor(nullptr,loading==2?IDC_APPSTARTING:loading==1?IDC_WAIT:edge>=0?edgeIds[edge]:textArea?IDC_IBEAM:IDC_ARROW);ci->ptScreenPos=syntheticMouse?syntheticMouse():POINT{mouseX,mouseY};return TRUE;
 }
 inline SHORT key(int k){return hit==k?SHORT(0x8000):0;}
 inline BOOL raw(PCRAWINPUTDEVICE,UINT,UINT){return TRUE;}
@@ -208,6 +226,7 @@ inline BOOL present(HWND h,HDC,POINT* where,SIZE* s,HDC source,POINT*,COLORREF,B
 }
 }
 #define LoadCursorW trail::probe::privateCursor
+#define DrawIconEx trail::probe::drawSample
 #define SetSystemCursor trail::probe::apply
 #define SystemParametersInfoW trail::probe::system
 #define RegisterRawInputDevices trail::probe::raw
@@ -232,3 +251,4 @@ inline BOOL present(HWND h,HDC,POINT* where,SIZE* s,HDC source,POINT*,COLORREF,B
 #undef SystemParametersInfoW
 #undef SetSystemCursor
 #undef LoadCursorW
+#undef DrawIconEx
