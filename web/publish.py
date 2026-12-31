@@ -20,8 +20,13 @@ if not re.fullmatch(r'[1-9][0-9]{0,2}(?:\.(?:0|[1-9][0-9]{0,2})){2}', VERSION):
     raise ValueError('Release version must match the desktop update format')
 SOURCE = f'PokeTrail-{VERSION}-Source.zip'
 REPOSITORY = 'https://github.com/KAHAX/PokeTrail'
-BINARIES = tuple(f'PokeTrail-{VERSION}-{kind}.zip' for kind in ('Windows', 'macOS'))
-PREVIOUS_SOURCE = 'PokeTrail-2.3.5-Source.zip'
+PLATFORMS = ('Windows', 'macOS')
+BINARIES = tuple(f'PokeTrail-{VERSION}-{kind}.zip' for kind in PLATFORMS)
+# Kept releases use their original binaries. A retired bookmark falls back to the current release.
+PAST_VERSIONS = ('2.0', '2.0.1', '2.1.0', '2.1.1', '2.2.0', '2.2.1',
+                 '2.3.0', '2.3.1', '2.3.2', '2.3.3', '2.3.4', '2.3.5')
+HISTORY = ('2.3.5', '2.2.1', '2.1.1')
+ARCHIVES = tuple(f'PokeTrail-{v}-{kind}.zip' for v in HISTORY for kind in PLATFORMS)
 # Include the six resources and the macOS thumbnails, never the entire checkout.
 DESKTOP = (
     'README.md', 'assets/*.pet', 'checks/posters/mini[0-5].png', 'docs/*.txt',
@@ -33,7 +38,8 @@ DESKTOP = (
 PUBLIC = (
     'index.html', 'style.css', 'site.js', 'art/*.png', 'art/*.svg', 'art/*.ico',
     'lib/*.js', 'lib/*.wasm', 'models/*.ptm', 'fonts/*.woff2', 'fonts/*-LICENSE.txt',
-    'download/update-v1.bin', *('download/' + name for name in BINARIES),
+    'download/update-v1.bin', 'download/history-sha256.txt',
+    *('download/' + name for name in (*BINARIES, *ARCHIVES)),
 )
 TEXT_SOURCE = {'.cmd', '.cpp', '.h', '.hpp', '.manifest', '.md', '.mm',
                '.ps1', '.py', '.rc', '.sh', '.txt'}
@@ -93,13 +99,54 @@ def make_source(output, tracked):
     print(f'Desktop sources: {len(files)} files, {output.stat().st_size:,} bytes')
 
 
+def verify_bundle(path, version, platform):
+    with zipfile.ZipFile(path) as archive:
+        if archive.testzip() is not None:
+            raise ValueError(f'Invalid ZIP: {path.name}')
+        if platform == 'Windows':
+            # Early releases included the version in both the folder and executable names.
+            exe_name, = [n for n in archive.namelist() if n.endswith('.exe')]
+            exe = archive.read(exe_name)
+            if not exe.startswith(b'MZ') or (version + '\0').encode('utf-16le') not in exe:
+                raise ValueError(f'Windows version mismatch: {path.name}')
+            if version == VERSION and exe_name != 'PokeTrail/PokeTrail.exe':
+                raise ValueError('Unexpected Windows update executable')
+            return exe
+        if platform == 'macOS':
+            info = plistlib.loads(archive.read('PokeTrail.app/Contents/Info.plist'))
+            if info['CFBundleShortVersionString'] != version:
+                raise ValueError(f'Mac version mismatch: {path.name}')
+
+
+def verify_history(downloads):
+    if (len(set(HISTORY)) != 3 or not set(HISTORY).issubset(PAST_VERSIONS)
+            or VERSION in PAST_VERSIONS):
+        raise ValueError('Keep exactly three earlier releases separate from the current version')
+    pinned = (downloads / 'history-sha256.txt').read_text(encoding='ascii').splitlines()
+    hashes = []
+    for version in HISTORY:
+        for platform in PLATFORMS:
+            path = downloads / f'PokeTrail-{version}-{platform}.zip'
+            hashes.append(f'{digest(path)}  {path.name}')
+            verify_bundle(path, version, platform)
+    if hashes != pinned:
+        raise ValueError('Historical downloads do not match the original release hashes')
+
+
+def redirects():
+    for old in PAST_VERSIONS:
+        kinds = ('Source',) if old in HISTORY else (*PLATFORMS, 'Source')
+        for kind in kinds:
+            yield f'/download/PokeTrail-{old}-{kind}.zip /download/PokeTrail-{VERSION}-{kind}.zip 302\n'
+
+
 def build():
     tracked = tracked_files()
     if DIST.resolve() != DIST or DIST.parent != ROOT:
         raise ValueError('Refusing to replace a linked directory')
     if DIST.exists():
-        if any(DIST.iterdir()) and not any((DIST / 'download' / name).is_file()
-                                           for name in (SOURCE, PREVIOUS_SOURCE, 'PokeTrail-2.3.4-Source.zip', 'PokeTrail-2.3.3-Source.zip', 'PokeTrail-2.3.2-Source.zip', 'PokeTrail-2.3.1-Source.zip', 'PokeTrail-2.3.0-Source.zip', 'PokeTrail-2.2.1-Source.zip', 'PokeTrail-2.2.0-Source.zip', 'PokeTrail-2.1.1-Source.zip', 'PokeTrail-2.1.0-Source.zip', 'PokeTrail-2.0-Source.zip', 'PokeTrail-2.0.1-Source.zip')):
+        if any(DIST.iterdir()) and not any((DIST / 'download' / f'PokeTrail-{v}-Source.zip').is_file()
+                                           for v in (VERSION, *PAST_VERSIONS)):
             raise ValueError('dist/ contains unrecognized files. Move it before building.')
         shutil.rmtree(DIST)
     downloads = DIST / 'download'
@@ -114,24 +161,16 @@ def build():
                 raise FileNotFoundError(rel)
     expected = (SITE / 'download/SHA256SUMS.txt').read_text(encoding='ascii').splitlines()
     checks = []
-    for name in (*BINARIES, SOURCE):
+    for name, platform in zip((*BINARIES, SOURCE), (*PLATFORMS, "Source")):
         path = downloads / name
         line = f'{digest(path)}  {name}'
         if name != SOURCE and line not in expected:
             raise ValueError(f'Wrong SHA-256: {name}')
-        with zipfile.ZipFile(path) as archive:
-            if archive.testzip() is not None:
-                raise ValueError(f'Invalid ZIP: {name}')
-            if name == BINARIES[0]:
-                exe = archive.read('PokeTrail/PokeTrail.exe')
-                if not exe.startswith(b'MZ') or (VERSION + '\0').encode('utf-16le') not in exe:
-                    raise ValueError('Windows version mismatch')
-                (downloads / f'PokeTrail-{VERSION}.exe').write_bytes(exe)
-            elif name == BINARIES[1]:
-                info = plistlib.loads(archive.read('PokeTrail.app/Contents/Info.plist'))
-                if info['CFBundleShortVersionString'] != VERSION:
-                    raise ValueError('Mac version mismatch')
+        exe = verify_bundle(path, VERSION, platform)
+        if platform == 'Windows':
+            (downloads / f'PokeTrail-{VERSION}.exe').write_bytes(exe)
         checks.append(line)
+    verify_history(downloads)
     # The updater uses the very same executable that is inside the public ZIP.
     subprocess.run(['node', str(ROOT / 'web/verify-update.mjs'), str(downloads), VERSION], check=True)
     # Announce a release only when both matching bundles have passed.
@@ -140,44 +179,7 @@ def build():
         b'/version.txt\n  Cache-Control: no-store, max-age=0\n  X-Content-Type-Options: nosniff\n'
         b'/download/update-v1.bin\n  Cache-Control: no-store, max-age=0\n  X-Content-Type-Options: nosniff\n')
     (downloads / 'SHA256SUMS.txt').write_bytes(('\n'.join(checks) + '\n').encode('ascii'))
-    # Old bookmarks and cached copies of the page should offer the fixed build.
-    (DIST / '_redirects').write_text(
-        f'/download/PokeTrail-2.0-Windows.zip /download/{BINARIES[0]} 302\n'
-        f'/download/PokeTrail-2.0.1-Windows.zip /download/{BINARIES[0]} 302\n'
-        f'/download/PokeTrail-2.0-macOS.zip /download/{BINARIES[1]} 302\n'
-        f'/download/PokeTrail-2.0-Source.zip /download/{SOURCE} 302\n'
-        f'/download/PokeTrail-2.0.1-Source.zip /download/{SOURCE} 302\n'
-        f'/download/PokeTrail-2.1.0-Windows.zip /download/{BINARIES[0]} 302\n'
-        f'/download/PokeTrail-2.1.0-macOS.zip /download/{BINARIES[1]} 302\n'
-        f'/download/PokeTrail-2.1.0-Source.zip /download/{SOURCE} 302\n'
-        f'/download/PokeTrail-2.1.1-Windows.zip /download/{BINARIES[0]} 302\n'
-        f'/download/PokeTrail-2.1.1-macOS.zip /download/{BINARIES[1]} 302\n'
-        f'/download/PokeTrail-2.1.1-Source.zip /download/{SOURCE} 302\n'
-        f'/download/PokeTrail-2.2.0-Windows.zip /download/{BINARIES[0]} 302\n'
-        f'/download/PokeTrail-2.2.0-macOS.zip /download/{BINARIES[1]} 302\n'
-        f'/download/PokeTrail-2.2.0-Source.zip /download/{SOURCE} 302\n'
-        f'/download/PokeTrail-2.2.1-Windows.zip /download/{BINARIES[0]} 302\n'
-        f'/download/PokeTrail-2.2.1-macOS.zip /download/{BINARIES[1]} 302\n'
-        f'/download/PokeTrail-2.2.1-Source.zip /download/{SOURCE} 302\n'
-        f'/download/PokeTrail-2.3.0-Windows.zip /download/{BINARIES[0]} 302\n'
-        f'/download/PokeTrail-2.3.0-macOS.zip /download/{BINARIES[1]} 302\n'
-        f'/download/PokeTrail-2.3.0-Source.zip /download/{SOURCE} 302\n'
-        f'/download/PokeTrail-2.3.1-Windows.zip /download/{BINARIES[0]} 302\n'
-        f'/download/PokeTrail-2.3.1-macOS.zip /download/{BINARIES[1]} 302\n'
-        f'/download/PokeTrail-2.3.1-Source.zip /download/{SOURCE} 302\n'
-        f'/download/PokeTrail-2.3.2-Windows.zip /download/{BINARIES[0]} 302\n'
-        f'/download/PokeTrail-2.3.2-macOS.zip /download/{BINARIES[1]} 302\n'
-        f'/download/PokeTrail-2.3.2-Source.zip /download/{SOURCE} 302\n'
-        f'/download/PokeTrail-2.3.3-Windows.zip /download/{BINARIES[0]} 302\n'
-        f'/download/PokeTrail-2.3.3-macOS.zip /download/{BINARIES[1]} 302\n'
-        f'/download/PokeTrail-2.3.3-Source.zip /download/{SOURCE} 302\n'
-        f'/download/PokeTrail-2.3.4-Windows.zip /download/{BINARIES[0]} 302\n'
-        f'/download/PokeTrail-2.3.4-macOS.zip /download/{BINARIES[1]} 302\n'
-        f'/download/PokeTrail-2.3.4-Source.zip /download/{SOURCE} 302\n'
-        f'/download/PokeTrail-2.3.5-Windows.zip /download/{BINARIES[0]} 302\n'
-        f'/download/PokeTrail-2.3.5-macOS.zip /download/{BINARIES[1]} 302\n'
-        f'/download/{PREVIOUS_SOURCE} /download/{SOURCE} 302\n',
-        encoding='ascii', newline='\n')
+    (DIST / '_redirects').write_text(''.join(redirects()), encoding='ascii', newline='\n')
     html = (DIST / 'index.html').read_text(encoding='utf-8')
     urls = re.findall(r'(?:src|href)="([^"#]+)"', html)
     # The visible source link opens GitHub. Keep the local source archive for
@@ -189,13 +191,16 @@ def build():
     for name in BINARIES:
         if 'download/' + name not in urls:
             raise ValueError(f'Missing download link: {name}')
+    panel = re.search(r'<details class="history">(.*?)</details>', html, re.S)
+    if not panel or tuple(re.findall(r'href="download/([^"]+\.zip)"', panel[1])) != ARCHIVES:
+        raise ValueError('The collapsed history panel must list both downloads for each saved release')
     for url in urls:
         if not url.startswith('https://') and not (DIST / url).is_file():
             raise FileNotFoundError(url)
     for path in DIST.rglob('*'):
         if path.is_file() and path.stat().st_size > 25 * 1024 * 1024:
             raise ValueError(f'File exceeds the Pages size limit: {path.name}')
-    print('Ready: dist/ (Windows, macOS, desktop source ZIPs and SHA-256 checked)')
+    print('Ready: dist/ (Windows, macOS, desktop source and three historical releases checked)')
 
 
 if __name__ == '__main__':

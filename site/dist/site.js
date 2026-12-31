@@ -60,6 +60,14 @@
      e.preventDefault();tab(e.key==='Home'?'win':e.key==='End'?'mac':option==='mac'?'win':'mac',true);
    }
  };
+ // Exclude the open panel from the centered hero row. Reserve its space below instead.
+ const past=$('.history'),pastPanel=$('.history-panel');
+ if(past&&pastPanel&&'ResizeObserver' in window){
+   const heroRow=past.closest('.hero');
+   const reserve=()=>heroRow.style.setProperty('--history-height',px(past.open?pastPanel.offsetHeight:0));
+   past.addEventListener('toggle',reserve);
+   new ResizeObserver(reserve).observe(pastPanel);
+ }
  all('a[data-os]').forEach(a=>a.addEventListener('click',()=>{
    const kind=a.dataset.os;tab(kind);
    notify((kind==='win'?'Windows 版':'Mac 测试版')+' · 下载完成后请先解压，安装教程已切换。');
@@ -230,7 +238,14 @@
      e.preventDefault();pick(step);
      if(focused)$('[data-choice="'+step+'"]').focus({preventScroll:true});
    }
-   if(e.key==='Escape'){flags.paused=!flags.paused;power()}
+   if(e.key==='Escape'){
+     if(past?.open&&past.contains(e.target)){
+       past.open=false;
+       past.querySelector('summary').focus({preventScroll:true});
+       return;
+     }
+     flags.paused=!flags.paused;power()
+   }
  });
  function showBig(t){
    if(!flags.heroVisible){wheelImpulse=0;return}
