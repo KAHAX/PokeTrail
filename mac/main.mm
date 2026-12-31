@@ -24,7 +24,7 @@ using namespace pt;
 @public
  Showcase demo;
  LiveScene example;
- int previewMode;
+ BOOL previewMode;
  float elapsed,caught;
  int speciesID;
  double last;
@@ -36,16 +36,15 @@ using namespace pt;
 @implementation Cover
 -(BOOL)isFlipped{return YES;}
 -(void)preview:(NSButton*)sender{
- previewMode=int([sender tag]);elapsed=0;caught=-1;last=0;tapped=NO;spin=0;
+ previewMode=YES;elapsed=0;caught=-1;last=0;tapped=NO;spin=0;
  example.pet.dizzy.turns.dice=uint32_t(uint64_t(now()*1.e7));
  example.pet.screen=rect(0,0,556,184);
- if(previewMode==1)example.reset(speciesID,237,115,99);
- else example.reset(speciesID,228,101,68);
+ example.reset(speciesID,228,101,68);
  [self setNeedsDisplay:YES];
 }
--(void)mouseDown:(NSEvent*)event{previewMode=0;tapped=YES;}
+-(void)mouseDown:(NSEvent*)event{previewMode=NO;tapped=YES;}
 -(void)scrollWheel:(NSEvent*)event{
- previewMode=0;
+ previewMode=NO;
  double d=[event scrollingDeltaY];if(!d)d=[event scrollingDeltaX];
  if(abs(d)>.01)spin=d>0?4:8;
 }
@@ -59,16 +58,14 @@ using namespace pt;
  auto p=[self convertPoint:[[self window] mouseLocationOutsideOfEventStream] fromView:nil];
  double d=[[self window]backingScaleFactor];
  double t=now();float dt=last?float(t-last):.01f;last=t;
- if(previewMode!=0){
+ if(previewMode){
   dt=clamp(dt,.0001f,.06f);elapsed+=dt;
-  bool wait=previewMode==1;
   float wrist=caught<0?elapsed:caught+.046f*(1-exp(-(elapsed-caught)/.046f));
-  V point=wait?V{237,115}:V{278,101}+dir(pi+tau*min(5.10f,wrist/.52f))*50;
-  int pin=wait&&elapsed>=.28f&&elapsed<4.22f?8:0;
-  example.frame(point,dt,example.pet.screen,7,pin,wait?99.f:68.f,56,float(d));
+  V point=V{278,101}+dir(pi+tau*min(5.10f,wrist/.52f))*50;
+  example.frame(point,dt,example.pet.screen,7,0,68.f,56,float(d));
   if(caught<0&&example.pet.dizzy.active())caught=elapsed;
   render(ctx,example.canvas,0,0);
-  if(elapsed>(wait?5.12f:caught<0?7.25f:caught+4.48f))previewMode=0;
+  if(elapsed>(caught<0?7.25f:caught+4.48f))previewMode=NO;
   return;
  }
  BOOL near=p.x>=0&&p.y>=0&&p.x<frame.size.width&&p.y<frame.size.height;
@@ -237,7 +234,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  if(manualCheck){
   manualCheck=NO;
   if(newer)[self show:nil];
-  else notify(v?@"已是最新版本":@"暂时无法检查更新",v?@"PokéTrail 2.2.0":@"请检查网络连接，稍后重试。");
+  else notify(v?@"已是最新版本":@"暂时无法检查更新",v?@"PokéTrail 2.2.1":@"请检查网络连接，稍后重试。");
  }
 }
 -(void)prepareMenu{
@@ -265,14 +262,12 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  panel=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,596,492)
   styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
   backing:NSBackingStoreBuffered defer:NO];
- [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.2.0   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
+ [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.2.1   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
  auto base=[panel contentView];
  portraitView=[[Cover alloc]initWithFrame:NSMakeRect(20,289,556,184)];[base addSubview:portraitView];
- for(int i=0;i<2;i++){
-  auto b=[NSButton buttonWithTitle:(i?@"转晕彩蛋":@"等待") target:portraitView action:@selector(preview:)];
-  [b setFrame:NSMakeRect(470,427-33*i,95,29)];[b setFont:[NSFont systemFontOfSize:12.5]];
-  [b setTag:i+1];[base addSubview:b];
- }
+ auto replay=[NSButton buttonWithTitle:@"转晕彩蛋" target:portraitView action:@selector(preview:)];
+ [replay setFrame:NSMakeRect(470,427,95,29)];[replay setFont:[NSFont systemFontOfSize:12.5]];
+ [base addSubview:replay];
  for(int i=0;i<Count;i++){
   auto b=[[NSButton alloc]initWithFrame:NSMakeRect(18+i*94,193,89,84)];
   [b setBezelStyle:NSBezelStyleRegularSquare];[b setButtonType:NSButtonTypePushOnPushOff];
@@ -289,7 +284,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   [slider setFrame:NSMakeRect(18+j*192,131,176,23)];[slider setTag:j];[slider setContinuous:YES];
   [base addSubview:slider];
  }
- NSString* labels[]={@"白色描边",@"互动特效",@"自动打盹",@"保留系统指针",@"登录时自动启用"};
+ NSString* labels[]={@"白色描边",@"互动特效",@"自动透明",@"保留系统指针",@"登录时自动启用"};
  int X[]={19,120,221,318,442};
  for(int j=0;j<5;j++){
   auto b=[NSButton checkboxWithTitle:labels[j] target:self action:j==4?@selector(login:):@selector(configure:)];
@@ -321,7 +316,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [d setInteger:prefs.theme forKey:@"species"];[d setInteger:prefs.size forKey:@"size"];[d setInteger:prefs.power forKey:@"power"];
  [d setInteger:prefs.distance forKey:@"distance"];
  [d setBool:prefs.keep forKey:@"keep"];[d setBool:!prefs.outline forKey:@"noBorder"];
- [d setBool:!prefs.effects forKey:@"simple"];[d setBool:!prefs.nap forKey:@"awake"];
+ [d setBool:!prefs.effects forKey:@"simple"];[d setBool:!prefs.autoFade forKey:@"disableAutoFade"];
 }
 -(void)refill{
  int i=prefs.theme;
@@ -334,7 +329,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [distanceText setStringValue:[NSString stringWithFormat:@"指针间距   +%d pt",prefs.distance]];
  auto service=[SMAppService mainAppService];
  bool autoOn=[service status]==SMAppServiceStatusEnabled;
- bool values[]={prefs.outline,prefs.effects,prefs.nap,prefs.keep,autoOn};
+ bool values[]={prefs.outline,prefs.effects,prefs.autoFade,prefs.keep,autoOn};
  for(int j=0;j<5;j++)[checks[j]setState:values[j]?NSControlStateValueOn:NSControlStateValueOff];
  [loginItem setState:autoOn?NSControlStateValueOn:NSControlStateValueOff];
  NSString* label=running?@"暂停桌面指针":@"启用桌面指针";
@@ -346,7 +341,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 -(void)choose:(id)sender{
  int next=int([sender tag]);if(!valid(next))return;
  if(!pt::load(next)){notify(@"无法读取伙伴",@"请保留完整的 PokeTrail.app，重新解压后再试。");[self refill];return;}
- prefs.theme=next;portraitView->previewMode=0;portraitView->tapped=YES;
+ prefs.theme=next;portraitView->previewMode=NO;portraitView->tapped=YES;
  [self save];[self refill];lastMove=now();
 }
 -(void)adjust:(NSSlider*)sender{
@@ -360,7 +355,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  switch([sender tag]){
  case 0:prefs.outline=on;break;
  case 1:prefs.effects=on;break;
- case 2:prefs.nap=on;break;
+ case 2:prefs.autoFade=on;break;
  case 3:prefs.keep=on;[self updatePointer];break;
  }
  [self save];[self refill];lastMove=now();
@@ -503,8 +498,8 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
    lastPin=t;
    if(hidden&&CGCursorIsVisible()){[self releasePointer];[self refill];}
   }
-  int pin=prefs.keep&&sampleValue!=8?0:sampleValue;
-  int options=(prefs.outline?1:0)|(prefs.effects?2:0)|(prefs.nap?4:0)|((prefs.keep||!hidden)?8:0)|(pin==7?16:0);
+  int pin=sampleValue;
+  int options=(prefs.outline?1:0)|(prefs.effects?2:0)|(prefs.autoFade?4:0)|((prefs.keep||!hidden)?8:0)|(pin==7?16:0);
   world.pet.cfg.theme=prefs.theme;world.pet.cfg.distance=prefs.distance;
   world.frame(p,dt,monitor,options,pin==7?0:pin,float(prefs.size),float(prefs.power),dpi);
   int span=int(ceil(max(float(prefs.size),world.pet.currentSize)*5.8f/2))*2+124;
@@ -530,7 +525,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  prefs.distance=clamp(int([d integerForKey:@"distance"]),0,MaxDistance);
  if([d objectForKey:@"power"])prefs.power=clamp(int([d integerForKey:@"power"]),0,100);
  prefs.keep=[d boolForKey:@"keep"];prefs.outline=![d boolForKey:@"noBorder"];
- prefs.effects=![d boolForKey:@"simple"];prefs.nap=![d boolForKey:@"awake"];
+ prefs.effects=![d boolForKey:@"simple"];prefs.autoFade=![d boolForKey:@"disableAutoFade"];
  if(!pt::load(prefs.theme)){notify(@"无法读取 3D 模型",@"请重新解压整个下载包，将 PokeTrail.app 拖入“应用程序”后打开。");[self quit:nil];return;}
  [self prepareMenu];[self preparePanel];[self prepareLayer];[self refill];
  [self scheduleVersionCheck:4.8];

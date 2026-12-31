@@ -13,7 +13,7 @@ def entry(z,name,contents,mode=0o644):
     z.writestr(meta,contents,compresslevel=9)
 for kind in ('Windows','macOS'):
     win=kind=='Windows'
-    base='PokeTrail-2.2.0'
+    base='PokeTrail-2.2.1'
     out=dest/(base+'-'+kind+'.zip')
     with zipfile.ZipFile(out,'w') as z:
         if win:

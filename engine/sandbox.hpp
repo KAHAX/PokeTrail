@@ -8,7 +8,8 @@ inline std::atomic<bool> armed{false};
 inline std::atomic<uint32_t> activeRGB{0};
 inline std::atomic<LONG> mouseX{480},mouseY{350};
 inline std::atomic<int> hit{0},beamHeight{0},beamChanges{0},beamRestores{0};
-inline std::atomic<bool> textArea{false},rejectShape{false};
+inline std::atomic<bool> textArea{false},overLink{false},rejectShape{false};
+inline std::atomic<int> showCalls{0};
 inline std::atomic<int> markExtent{0},inkChanges{0};
 inline std::atomic<uint32_t> inkCenter{0};
 inline std::atomic<bool> watchInk{false},suppressed{false};
@@ -19,7 +20,7 @@ inline std::atomic<int> resizes[5]{},edgeRestores[5]{},edgeExtent[5]{};
 constexpr DWORD roles[]={OCR_SIZEWE,OCR_SIZENS,OCR_SIZENWSE,OCR_SIZENESW,OCR_SIZEALL};
 inline LPCWSTR edgeIds[]={IDC_SIZEWE,IDC_SIZENS,IDC_SIZENWSE,IDC_SIZENESW,IDC_SIZEALL};
 inline void require(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
-inline C getCenter(HCURSOR c,bool verify=false,int* span=nullptr,int* extent=nullptr){
+inline C getCenter(HCURSOR c,bool verify=false,int* span=nullptr,int* extent=nullptr,C expectedRing=0){
  ICONINFO info{};require(c&&GetIconInfo(c,&info),"native cursor");
  BITMAP bm{};GetObjectW(info.hbmColor,sizeof(bm),&bm);
  C center=0;
@@ -29,6 +30,23 @@ inline C getCenter(HCURSOR c,bool verify=false,int* span=nullptr,int* extent=nul
   vector<C> buffer(bm.bmWidth*bm.bmHeight);auto dc=CreateCompatibleDC(nullptr);
   GetDIBits(dc,info.hbmColor,0,bm.bmHeight,buffer.data(),&b,DIB_RGB_COLORS);DeleteDC(dc);
   center=buffer[info.yHotspot*bm.bmWidth+info.xHotspot];
+  if(expectedRing){
+   int count=0;float unit=bm.bmWidth/32.f;
+   require(!center,"loading hardware painted the centre");
+   for(int y=0;y<bm.bmHeight;y++)for(int x=0;x<bm.bmWidth;x++){
+    C p=buffer[x+y*bm.bmWidth];int alpha=p>>24;
+    if(!alpha)continue;
+    float radius=V{float(x)-info.xHotspot,float(y)-info.yHotspot}.len()/unit;
+    require(radius>4.4f&&radius<9.f,"loading fallback had off-track pixels");
+    if(alpha<65)continue;
+    for(int shift:{0,8,16}){
+     int v=(p>>shift)&255,c=(expectedRing>>shift)&255;
+     require(abs(v*255-alpha*c)<512,"loading fallback changed hue");
+    }
+    count++;
+   }
+   require(count>18,"loading fallback invisible");
+  }
   if(extent){
    int distance=0;
    for(int y=0;y<bm.bmHeight;y++)for(int x=0;x<bm.bmWidth;x++)
@@ -143,7 +161,7 @@ inline BOOL apply(HCURSOR h,DWORD id){
  if(id==OCR_WAIT||id==OCR_APPSTARTING){
   if(failWait==int(id)){failWait=-1;DestroyCursor(h);return FALSE;}
   if(getCenter(h)==(id==OCR_WAIT?0x3867ab:0x823abc))waitRestores++;
-  else{require(getCenter(h)==activeRGB,"loading cursor lost the partner accent");waitWrites++;}
+  else{getCenter(h,true,nullptr,nullptr,activeRGB);waitWrites++;}
  }
  if(id==OCR_IBEAM){
   if(rejectShape.exchange(false)){DestroyCursor(h);return FALSE;}
@@ -155,7 +173,7 @@ inline BOOL apply(HCURSOR h,DWORD id){
  if(id==OCR_HAND){
   C c=getCenter(h);
   if(c==savedHand)linkRestores++;
-  else if(hoverColors[0]&&std::find(hoverColors.begin(),hoverColors.end(),c)==hoverColors.end())wrongRestores++;
+  else if(c!=activeRGB)wrongRestores++;
  }
  if(id==OCR_NORMAL){
   C c=getCenter(h);activeRGB=c;
@@ -179,7 +197,7 @@ inline BOOL system(UINT action,UINT value,void* data,UINT flags){
 }
 inline POINT (*syntheticMouse)()=nullptr;
 inline void (*overlayFrame)(POINT,HDC,int,int)=nullptr;
-inline BOOL location(POINT* p){*p=POINT{mouseX,mouseY};return TRUE;}
+inline BOOL location(POINT* p){*p=syntheticMouse?syntheticMouse():POINT{mouseX,mouseY};return TRUE;}
 // The test result must not depend on which window is open on the user's desktop.
 inline HWND foreground=nullptr;
 inline bool confined=false,caret=false;
@@ -190,11 +208,16 @@ inline BOOL info(CURSORINFO* ci){
  int edge=sized;
  if(suppressed){ci->flags=CURSOR_SUPPRESSED;ci->hCursor=nullptr;return TRUE;}
  if(misses>0){misses--;ci->flags=0;ci->hCursor=nullptr;ci->ptScreenPos={mouseX,mouseY};return TRUE;}
- ci->flags=CURSOR_SHOWING;ci->hCursor=privateCursor(nullptr,loading==2?IDC_APPSTARTING:loading==1?IDC_WAIT:edge>=0?edgeIds[edge]:textArea?IDC_IBEAM:IDC_ARROW);ci->ptScreenPos=syntheticMouse?syntheticMouse():POINT{mouseX,mouseY};return TRUE;
+ // Deliberately stale role coordinates. Only GetCursorPos is current.
+ ci->flags=CURSOR_SHOWING;ci->hCursor=privateCursor(nullptr,loading==2?IDC_APPSTARTING:loading==1?IDC_WAIT:edge>=0?edgeIds[edge]:textArea?IDC_IBEAM:overLink?IDC_HAND:IDC_ARROW);ci->ptScreenPos={mouseX-53,mouseY+76};return TRUE;
 }
 inline SHORT key(int k){return hit==k?SHORT(0x8000):0;}
 inline BOOL raw(PCRAWINPUTDEVICE,UINT,UINT){return TRUE;}
-inline BOOL show(HWND,HWND,int,int,int,int,UINT){return TRUE;}
+inline BOOL show(HWND,HWND,int,int,int,int,UINT flags){
+ require((flags&SWP_NOACTIVATE)!=0,"surface stole activation");
+ if(flags&SWP_SHOWWINDOW)showCalls++;
+ return TRUE;
+}
 inline BOOL present(HWND h,HDC,POINT* where,SIZE* s,HDC source,POINT*,COLORREF,BLENDFUNCTION*,DWORD){
  if(IsWindowVisible(h)||s->cx<4||s->cy<4||s->cx>4096||s->cy>4096)return FALSE;
  // Read the actual composed overlay at the physical hotspot. Measure

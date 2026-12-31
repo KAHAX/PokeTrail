@@ -3,45 +3,13 @@
 #include "upgrade.hpp"
 #include "login.hpp"
 #include "update.hpp"
+#include "preferences.hpp"
 
 namespace trail {
-constexpr const wchar_t* appClass=L"PokeTrail.Desktop.2.2.0";
+constexpr const wchar_t* appClass=L"PokeTrail.Desktop.2.2.1";
 constexpr UINT trayMessage=WM_APP+28,restoreMessage=WM_APP+30,versionMessage=WM_APP+31;
 constexpr UINT_PTR updateTimer=51;
 constexpr int hotID=517;
-inline wstring folder(){
- PWSTR tmp=nullptr;
- if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,KF_FLAG_DEFAULT,nullptr,&tmp)))return L"";
- auto r=wstring(tmp)+L"\\PokeTrail";CoTaskMemFree(tmp);return r;
-}
-struct PreferencesFile {
- wstring dir;
- bool saved=false;
- PreferencesFile():dir(folder()){}
- Settings load()const{
-  Settings cfg;
-  FILE* f=dir.empty()?nullptr:_wfopen((dir+L"\\settings.ini").c_str(),L"rb");
-  if(!f)return cfg;
-  int size,speed,theme,outline,effects,nap,keep,night;
-  if(fscanf(f,"PokeTrail 1\nsize=%d\nspeed=%d\nspecies=%d\noutline=%d\neffects=%d\nnap=%d\nkeep=%d\nnight=%d",
-       &size,&speed,&theme,&outline,&effects,&nap,&keep,&night)==8){
-   cfg.size=clamp(size,Smallest,Biggest);cfg.power=clamp(speed,0,100);cfg.theme=clamp(theme,0,Count-1);
-   cfg.outline=outline!=0;cfg.keep=keep!=0;cfg.effects=effects!=0;cfg.nap=nap!=0;cfg.night=night!=0;
-   int distance=0;
-   if(fscanf(f,"\ndistance=%d",&distance)==1)cfg.distance=clamp(distance,0,MaxDistance);
-  }
-  fclose(f);return cfg;
- }
- bool write(const Settings& s)const{
-  if(dir.empty())return false;
-  CreateDirectoryW(dir.c_str(),nullptr);
-  auto temp=dir+L"\\settings.tmp",file=dir+L"\\settings.ini";
-  auto f=_wfopen(temp.c_str(),L"wb");if(!f)return false;
-  auto n=fprintf(f,"PokeTrail 1\nsize=%d\nspeed=%d\nspecies=%d\noutline=%d\neffects=%d\nnap=%d\nkeep=%d\nnight=%d\ndistance=%d\n",
-   s.size,s.power,s.theme,int(s.outline),int(s.effects),int(s.nap),int(s.keep),int(s.night),s.distance);
-  return !fclose(f)&&n>0&&MoveFileExW(temp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
- }
-};
 inline float windowScale(HMONITOR monitor){
  UINT dpi=96,dpiY=96;
  GetDpiForMonitor(monitor,MDT_EFFECTIVE_DPI,&dpi,&dpiY);
@@ -96,13 +64,13 @@ class App {
   ni.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP|NIF_SHOWTIP;ni.uCallbackMessage=trayMessage;
   ni.hIcon=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(101),IMAGE_ICON,
    GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED);
-  wcscpy_s(ni.szTip,u.active?L"PokéTrail 2.2.0 · 桌面指针已启用":L"PokéTrail 2.2.0 · 点击打开伙伴面板");
+  wcscpy_s(ni.szTip,u.active?L"PokéTrail 2.2.1 · 桌面指针已启用":L"PokéTrail 2.2.1 · 点击打开伙伴面板");
   tray=!!Shell_NotifyIconW(NIM_ADD,&ni);
   if(tray){ni.uVersion=NOTIFYICON_VERSION_4;Shell_NotifyIconW(NIM_SETVERSION,&ni);}
  }
  void updateTray(){
   if(!tray)return;
-  wstring text=u.active?L"PokéTrail 2.2.0 · 桌面指针已启用":L"PokéTrail 2.2.0 · 桌面指针已暂停";
+  wstring text=u.active?L"PokéTrail 2.2.1 · 桌面指针已启用":L"PokéTrail 2.2.1 · 桌面指针已暂停";
   if(!u.newer.empty())text+=L" · 新版 "+u.newer+L" 可下载";
   else if(u.hotkeyWorks)text+=L"  "+u.hotkey;
   wcscpy_s(ni.szTip,text.c_str());Shell_NotifyIconW(NIM_MODIFY,&ni);
@@ -195,7 +163,7 @@ class App {
   if(locks[0].h)return true;
   if(HWND previous=earlierWindow()){
    if(!switchButton||!u.replacing){
-    u.replacing=true;show();u.tell(L"请在面板右下角切换到 2.2.0",3);return false;
+    u.replacing=true;show();u.tell(L"请在面板右下角切换到 2.2.1",3);return false;
    }
    switch(leaveEarlierVersion(previous)){
     case OldExit::Other:u.tell(L"请先退出其他位置的 PokéTrail，再启用新版",5);return false;
@@ -432,7 +400,7 @@ public:
   POINT p={};GetCursorPos(&p);auto monitor=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
   MONITORINFO info{sizeof(info)};GetMonitorInfoW(monitor,&info);auto r=info.rcWork;
   displayHz=monitorHz(monitor);scale=windowScale(monitor);int w=int(round(W*scale)),h=int(round(H*scale));
-  HWND hwnd=CreateWindowExW(WS_EX_APPWINDOW,appClass,L"PokéTrail 2.2.0 · 宝可梦 3D 指针",WS_POPUP|WS_MINIMIZEBOX|WS_SYSMENU,
+  HWND hwnd=CreateWindowExW(WS_EX_APPWINDOW,appClass,L"PokéTrail 2.2.1 · 宝可梦 3D 指针",WS_POPUP|WS_MINIMIZEBOX|WS_SYSMENU,
      (r.left+r.right-w)/2,(r.top+r.bottom-h)/2,w,h,nullptr,nullptr,instance,this);
   if(!hwnd)return 2;
   desktop.configure(u.cfg);desktop.start(hwnd);
@@ -479,7 +447,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,LPWSTR,int){
  }
  bool atLogin=a&&count==2&&!wcscmp(a[1],LoginLink::flag);
  if(a)LocalFree(a);
- Handle one(CreateMutexW(nullptr,TRUE,L"Local\\PokeTrail.Desktop.2.2.0"));
+ Handle one(CreateMutexW(nullptr,TRUE,L"Local\\PokeTrail.Desktop.2.2.1"));
  if(one.h&&GetLastError()==ERROR_ALREADY_EXISTS){
   if(atLogin)return 0;
   HWND old=FindWindowW(appClass,nullptr);

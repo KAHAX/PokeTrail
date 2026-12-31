@@ -177,7 +177,7 @@ constexpr Theme themes[]={
 };
 struct Settings{
  int theme=0,size=DefaultSize,power=56;
- bool keep=false,night=false,outline=true,effects=true,nap=true;
+ bool keep=false,night=false,outline=true,effects=true,autoFade=true;
  int distance=0; // extra logical pixels beyond the species' natural stance
  const Theme& colors()const{return themes[clamp(theme,0,Count-1)];}
  float strength()const{return power*.01f;}

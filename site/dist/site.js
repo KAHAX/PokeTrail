@@ -272,6 +272,8 @@
    return {send,paint,reset};
  }
  let buddy,pilot,prevFollow=0,lastBits=0,inPlay=false,hasPointer=false;
+ const textRange=document.createRange();
+ let prose=null;
  function hide(){
    body.classList.remove('live');mouse.first=true;
    mouse.down=0;mouse.arrived=false;hasPointer=false;held=false;inPlay=false;
@@ -289,6 +291,7 @@
      mouse.onControls=!!el.closest('.play-copy');
      mouse.pin=flags.drag||grip.contains(el)||el===size||el===distance?2:el===samples?1:0;
      mouse.link=!mouse.pin&&!!el.closest('a,button,summary,[role="button"]');
+     prose=mouse.pin||mouse.link?null:el.closest('p,h1,h2,h3');
    }
    if(!buddy||!enabled||flags.paused)return;
    if(mouse.first){
@@ -331,10 +334,19 @@
    const slow=!waiting&&t-mouse.changed>1900&&!mouse.down&&!(lastBits&(1024|2048|48));
    if(slow&&t-prevFollow<31)return;
    prevFollow=t;
+   // Sample line boxes once per displayed frame, not on every mouse
+   // report. Keep empty space at the end of a paragraph as a dot.
+   if(prose){
+     textRange.selectNodeContents(prose);
+     for(const r of textRange.getClientRects()){
+       if(mouse.x>=r.left&&mouse.x<r.right&&mouse.y>=r.top&&mouse.y<r.bottom){mouse.pin=1;break}
+     }
+     prose=null;
+   }
    lastBits=buddy.paint(t,mouse.x,mouse.y,document.documentElement.clientWidth,innerHeight,waiting?8:mouse.pin,!waiting&&mouse.link,+size.value);
    if(!body.classList.contains('live'))body.classList.add('live');
  }
- const lines={move:'移动鼠标，看看它怎么转身',tap:'单击一次，再连点两下',hold:'按住左键，慢慢拖动',roll:'滚动滚轮，连续翻转',wait:'圆点慢慢化开，伙伴也在等你',spin:'同向快速画圈，第 3、4 或 5 圈随机转晕'};
+ const lines={move:'移动鼠标，看看它怎么转身',tap:'单击一次，再连点两下',hold:'按住左键，慢慢拖动',roll:'滚动滚轮，连续翻转',spin:'同向快速画圈，第 3、4 或 5 圈随机转晕'};
  let playAt=0,spinAt=-1,markers=new Set(),loading=false,playTime=0,noticed=false;
  function resetDemo(){
    playAt=0;markers.clear();demo=null;
@@ -380,11 +392,11 @@
    const midX=width*.5,midY=height*.46,tier=Math.min(n,width*.23);
    if(!playAt){
      playAt=t;playTime=t;spinAt=-1;markers.clear();
-     const start=demo==='spin'?midX-.73*tier:demo==='wait'?midX-.36*tier:midX-.31*width;
-     pilot.reset(start,midY+(demo==='wait' ? .15*tier : 0),tier);
+     const start=demo==='spin'?midX-.73*tier:midX-.31*width;
+     pilot.reset(start,midY,tier);
    }
    const sec=(t-playAt)*.001;playTime=t;
-   if(sec>(demo==='spin'?(spinAt<0?7.25:spinAt+4.48):demo==='wait'?5.12:demo?3.6:6.9)){resetDemo();return}
+   if(sec>(demo==='spin'?(spinAt<0?7.25:spinAt+4.48):demo?3.6:6.9)){resetDemo();return}
    let x=midX-.18*tier,y=midY+.15*tier;
    const send=(key,at,e,a=0)=>{
      if(sec>=at&&!markers.has(key)){pilot.send(e,a,x,y);markers.add(key)}
@@ -393,8 +405,6 @@
      const wrist=spinAt<0?sec:spinAt+.046*(1-Math.exp(-(sec-spinAt)/.046));
      const theta=Math.PI+Math.PI*2*Math.min(5.10,wrist/.52);
      x=midX+Math.cos(theta)*tier*.73;y=midY+Math.sin(theta)*tier*.73;
-   }else if(demo==='wait'){
-     x=midX-.36*tier;
    }else if(demo==='tap'){
      x-=Math.max(0,.33-sec)*width*.74;
      send(0,.48,0);send(1,.56,1);send(2,1.6,0);send(3,1.68,1);send(4,1.79,0);send(5,1.87,1);
@@ -411,8 +421,7 @@
      y=midY+height*.135*Math.sin(a*2.59);
      if(!demo){send(1,2.18,0);send(2,2.27,1)}
    }
-   const waiting=demo==='wait'&&sec>=.28&&sec<4.22;
-   const bits=pilot.paint(t,x,y,width,height,waiting?8:0,false,tier);
+   const bits=pilot.paint(t,x,y,width,height,0,false,tier);
    if(demo==='spin'&&(bits&32)){
      if(spinAt<0)spinAt=sec;
      if(bits&512)markers.add('landed');

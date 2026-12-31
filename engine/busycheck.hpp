@@ -17,7 +17,7 @@ inline void sample(POINT origin,HDC dc,int w,int h){
  }
  bool arc=count>10*scale*scale;
  if(arc)ring++;
- if(steady&&!arc)holes++;
+ if(steady&&(!arc||(data[cy*w+cx]>>24)))holes++;
 }
 inline void run(){
  auto await=[](auto ready,const char* fault){
@@ -36,7 +36,7 @@ inline void run(){
  await([](){return probe::frame>=3&&probe::waitWrites==2;},"wait roles not acquired");
  probe::loading=1;
  await([](){return ring>=16;},"no wait ring on DIB");
- steady=1;
+ Sleep(310);steady=1;
  for(int i=0;i<10;i++){
   int n=probe::frame;probe::loading=2-(i%2);
   await([&](){return probe::frame>=n+5;},"stalled wait animation");
@@ -124,28 +124,24 @@ inline void waitingQA(){
   }
  }
  check(paint.end());snap(L"../checks/liquid.png",page);
- Surface panel;panel.create(paint,720,634);
+ Surface panel;panel.create(paint,640,460);
  int gestures=0;
  for(int id=0;id<Count;id++){
-  Studio u;u.cfg.theme=id;u.cfg.keep=id%2;u.cfg.night=id%2;u.tick(.02f);
-  V button=middle(u.box(ShowWait));
-  u.press(button,1,false);u.release(button,1);
-  require(u.playing&&u.showWait&&!u.live(),"wait preview unavailable");
-  V fixed=u.pet.tip;float lo=0,hi=0;
+  V fixed{128,117};float lo=0,hi=0;
+  Pet pose;pose.cfg.theme=id;pose.cfg.size=108;pose.screen=rect(0,0,320,230);pose.reset(fixed);
   for(int tick=1;tick<670;tick++){
-   u.tick(1.f/120);
-   if(!u.playing)continue;
-   require((u.pet.tip-fixed).len2()<.0001f,"wait cursor drift");
+   pose.advance(fixed,1.f/120,false,false,tick>38&&tick<502);
+   require((pose.tip-fixed).len2()<.0001f,"wait cursor drift");
    if(tick>=110&&tick<472){
-    require(u.pet.waiting.amount()>.999f,"missing ring");
-    lo=min(lo,u.pet.view.headYaw);hi=max(hi,u.pet.view.headYaw);
+    require(pose.waiting.amount()>.999f,"missing ring");
+    lo=min(lo,pose.view.headYaw);hi=max(hi,pose.view.headYaw);
    }
    if(tick==123||tick==271){
-    paint.begin();u.render(paint);check(paint.end());
+    paint.begin(2);paint.clear(id%2?0x292933:0xf7f7f7,1);pose.paint(paint);check(paint.end());
     snap((L"../checks/loading"+std::to_wstring(id)+L"-"+std::to_wstring(tick)+L".png").c_str(),panel);
    }
   }
-  require(!u.playing&&u.cfg.keep==bool(id%2)&&!u.pet.waiting.visible(),"demo changed settings");
+  require(!pose.waiting.visible(),"loading left an orphaned ring");
   require(lo<-.04f&&hi>.04f,"no two-sided glance");
   Pet pet;pet.cfg.theme=id;pet.reset({600,420});
   for(int k=0;k<900;k++)pet.advance({600,420},1.f/60,false,false,true);
@@ -154,7 +150,7 @@ inline void waitingQA(){
   require(!pet.waiting.visible()&&pet.letter.form==Pin::Beam&&pet.letter.u==1,"wait to I-beam");
   gestures++;
  }
- printf("PASS %d waiting poses, long loads, preview and text exit\n",gestures);
+ printf("PASS %d waiting poses, long loads, automatic entry and text exit\n",gestures);
  wait_probe::run();
 }
 }

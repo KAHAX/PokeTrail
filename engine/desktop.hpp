@@ -35,18 +35,29 @@ inline bool immersiveCursor(POINT pt,HWND previous=nullptr,bool wasText=false){
 struct CursorSample {
  HCURSOR last=nullptr;
  HWND lastWindow=nullptr;
- double seen=0;
+ double seen=0,textUntil=0;
  bool sample(double now,POINT& pos,HCURSOR& shape,bool& hidden){
   CURSORINFO info{sizeof(info)};
   bool ok=!!GetCursorInfo(&info);
-  if(ok&&(info.flags&CURSOR_SUPPRESSED)){last=nullptr;lastWindow=nullptr;return false;}
+  if(ok&&(info.flags&CURSOR_SUPPRESSED)){*this={};return false;}
   hidden=!(ok&&info.hCursor&&(info.flags&CURSOR_SHOWING));
   if(!hidden){
-   seen=now;lastWindow=GetForegroundWindow();last=shape=info.hCursor;pos=info.ptScreenPos;return true;
+   HWND active=GetForegroundWindow();
+   if(active!=lastWindow)textUntil=0;
+   seen=now;lastWindow=active;last=shape=info.hCursor;
+   // Treat the role and the current physical position independently.
+   // A delayed role sample must never take the character back with it.
+   if(!GetCursorPos(&pos))pos=info.ptScreenPos;
+   if(last==LoadCursorW(nullptr,IDC_IBEAM))textUntil=now+.112;
+   else if(last!=LoadCursorW(nullptr,IDC_ARROW)&&last!=LoadCursorW(nullptr,IDC_HAND))textUntil=0;
+   return true;
   }
   // GetCursorPos also fails on an inaccessible input desktop. Never
   // synthesize a position or reuse coordinates from the last desktop.
-  if(!last||!GetCursorPos(&pos)){last=nullptr;lastWindow=nullptr;return false;}
+  if(!last||!GetCursorPos(&pos)){*this={};return false;}
+  // A text editor can report one arrow frame immediately before hiding
+  // its pointer on a key repeat. Carry the I-beam through that gap.
+  if(textUntil>seen&&lastWindow==GetForegroundWindow())last=LoadCursorW(nullptr,IDC_IBEAM);
   if(now-seen>.24&&immersiveCursor(pos,lastWindow,last==LoadCursorW(nullptr,IDC_IBEAM)))return false;
   shape=last;return true;
  }
@@ -55,6 +66,7 @@ struct Region {
  int x=0,y=0,w=0,h=0;
  double smallerAt=0;
  void update(R r,float scale,double now){
+  int oldW=w,oldH=h;
   int left=int(floor(r.left*scale))-3,top=int(floor(r.top*scale))-3;
   int right=int(ceilf(r.right*scale))+3,bottom=int(ceilf(r.bottom*scale))+3;
   int reserve=int(ceilf(160*scale));
@@ -64,10 +76,85 @@ struct Region {
   if(w*h>=ww*hh*1.46f){
    if(now-smallerAt>.44){w=ww;h=hh;smallerAt=now;}
   }else smallerAt=now;
+  // Keep the layer stationary during small movements. Render the true
+  // subpixel motion inside it until the content needs more room.
+  if(oldW==w&&oldH==h&&left>=x&&top>=y&&right<=x+w&&bottom<=y+h)return;
   x=(left+right-w)/2;y=(top+bottom-h)/2;
  }
 };
 struct MouseEvent {Event id;float data;POINT p;};
+// Only reorder our own surface for an actual overlap. Looking up the
+// window under the pointer misses tooltips over the pet and frequently
+// returns the taskbar even when our entire overlay is already in front.
+struct WindowsAbove {
+ HWND current;
+ int budget=48;
+ bool next(HWND& h,RECT& bounds){
+  while(budget-- > 0){
+   HWND other=GetWindow(current,GW_HWNDPREV);
+   if(!other||other==current)break;
+   current=other;
+   if(!IsWindowVisible(other)||IsIconic(other))continue;
+   if(!(GetWindowLongPtrW(other,GWL_EXSTYLE)&WS_EX_TOPMOST))continue;
+   if(GetWindowRect(other,&bounds)){h=other;return true;}
+  }
+  return false;
+ }
+ bool cloaked(HWND h)const{
+  DWORD hidden=0;
+  return SUCCEEDED(DwmGetWindowAttribute(h,DWMWA_CLOAKED,&hidden,sizeof hidden))&&hidden!=0;
+ }
+};
+struct LayerOrder {
+ // Some system surfaces always stay above application windows. Request
+ // placement once per encounter, never fight these windows on a timer.
+ array<HWND,12> tried{};
+ template<class List> bool check(List list,const RECT& pet,const RECT& pin){
+  array<HWND,12> next{};size_t n=0;
+  bool refresh=false;HWND h;
+  RECT r{},part{};
+  while(n<next.size()&&list.next(h,r)){
+   if(r.right-r.left<=1||r.bottom-r.top<=1)continue;
+   if(std::find(tried.begin(),tried.end(),h)!=tried.end()){
+    next[n++]=h;continue;
+   }
+   if(!IntersectRect(&part,&r,&pet)&&!IntersectRect(&part,&r,&pin))continue;
+   if(list.cloaked(h))continue;
+   next[n++]=h;refresh=true;
+  }
+  tried=next;return refresh;
+ }
+ bool covered(HWND layer,const Pet& m,float scale){
+  auto pixels=[&](V p,R box)->RECT{
+   return {LONG(floor((p.x+box.left)*scale)),LONG(floor((p.y+box.top)*scale)),
+           LONG(ceil((p.x+box.right)*scale)),LONG(ceil((p.y+box.bottom)*scale))};
+  };
+  RECT pin=m.cfg.keep?RECT{}:pixels(m.tip,around(V{},13.f));
+  return check(WindowsAbove{layer},pixels(m.placed,m.body.outlineBox),pin);
+ }
+};
+// Draw a whole frame off to the side before publishing it. Neither a
+// contour change nor a resize can clear the last published surface.
+struct DesktopFrames {
+ struct Frame {
+  Paint paint;
+  Surface surface;
+  void ensure(int w,int h){
+   if(w!=surface.w||h!=surface.h)surface.create(paint,w,h);
+  }
+ };
+ Frame pair[2];
+ int next=0;
+ Surface& draw(Pet& m,const Region& region,float scale,bool privateCursor){
+  auto& frame=pair[next];
+  frame.ensure(region.w,region.h);
+  auto& g=frame.paint;
+  g.begin(scale,.5f-float(region.x),.5f-float(region.y));g.clear();
+  m.paint(g,privateCursor);check(g.end());
+  next^=1;
+  return frame.surface;
+ }
+};
 class Desktop {
  HWND owner=nullptr,layer=nullptr;
  std::thread thread;
@@ -131,8 +218,9 @@ class Desktop {
   BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
   if(!UpdateLayeredWindow(layer,nullptr,&where,&size,s.dc,&src,0,&blend,ULW_ALPHA))throw std::runtime_error("Cannot present");
   if(!shown||refresh){
-   SetWindowPos(layer,HWND_TOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE|SWP_NOSENDCHANGING);
-   shown=true;
+   UINT flags=SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_NOMOVE|SWP_NOSIZE|SWP_NOSENDCHANGING;
+   if(!shown)flags|=SWP_SHOWWINDOW;
+   if(SetWindowPos(layer,HWND_TOPMOST,0,0,0,0,flags))shown=true;
   }
  }
  void dispatch(){
@@ -156,8 +244,7 @@ class Desktop {
  void loop(){
   PointerLease lease;
   Handle timer=preciseTimer();
-  std::unique_ptr<Paint> g;
-  std::unique_ptr<Surface> s;
+  std::unique_ptr<DesktopFrames> frames;
   Pet m;m.dizzy.turns.dice=uint32_t(uint64_t(seconds()*1.e7));
   m.dblTime=clamp(GetDoubleClickTime()*.001f,.2f,.81f);
   Region region;
@@ -167,16 +254,16 @@ class Desktop {
   bool lkey=false,rkey=false,mkey=false,suspend=true;
   HMONITOR monitor=nullptr;
   float scale=1,rate=120;
-  double last=seconds(),due=0,raise=0,beat=0,checkStack=0;
+  double last=seconds(),due=0,beat=0;
   CursorSample cursor;
-  HWND previousRoot=nullptr;
+  LayerOrder order;
   bool sleepMode=false;
   auto report=[&](bool active,bool keep=false,int error=0){
    notify(active,keep,lease.restoreError()?5:error);
   };
   auto stop=[&](){
    input.clear();hide();if(registered)raw(false);lease.release();enabled=false;
-   suspend=true;cursor={};report(false);
+   suspend=true;cursor={};order={};report(false);
   };
   auto keys=[&](int i){return (GetAsyncKeyState(i)&0x8000)!=0;};
   auto setKeeps=[&](){
@@ -199,10 +286,10 @@ class Desktop {
    }
    if(!enabled){
     try{
-     if(!g){g=std::make_unique<Paint>();}
-     if(!s)s=std::make_unique<Surface>();s->create(*g,192,192);
+     if(!frames)frames=std::make_unique<DesktopFrames>();
+     for(auto& f:frames->pair)f.ensure(192,192);
      region=Region{};raw(true);setKeeps();enabled=true;report(true,kept,!registered?2:0);suspend=true;due=0;
-    }catch(...){stop();g.reset();s.reset();want=false;report(false,false,1);continue;}
+    }catch(...){stop();frames.reset();want=false;report(false,false,1);continue;}
    }else if(dirty&&(m.cfg.keep!=prevKeep||(!kept&&m.cfg.theme!=pinTheme))){
     setKeeps();report(true,kept);suspend=true;
    }else m.cfg.keep=kept;
@@ -241,7 +328,7 @@ class Desktop {
    bool swapped=GetSystemMetrics(SM_SWAPBUTTON)!=0;
    bool lb=keys(swapped?VK_RBUTTON:VK_LBUTTON),rb=keys(swapped?VK_LBUTTON:VK_RBUTTON),mb=keys(VK_MBUTTON);
    if(!good){
-    hide();input.clear();suspend=true;lkey=lb;rkey=rb;mkey=mb;
+    hide();order={};input.clear();suspend=true;lkey=lb;rkey=rb;mkey=mb;
     due=now+.055;sleepMode=true;continue;
    }
    auto mon=MonitorFromPoint(pos,MONITOR_DEFAULTTONEAREST);
@@ -259,22 +346,22 @@ class Desktop {
    bool busy=shape==LoadCursorW(nullptr,IDC_WAIT)||shape==LoadCursorW(nullptr,IDC_APPSTARTING);
    bool text=shape==LoadCursorW(nullptr,IDC_IBEAM);
    Pin edge=systemEdge(shape);
-   bool drawPin=!kept&&(busy||text||resizePin(edge)||(hidden&&(classic||link)));
    bool precise=text||resizePin(edge);
    if(!classic&&!link&&!busy&&!precise){
     for(auto id:{IDC_CROSS,IDC_NO,IDC_UPARROW})
      if(shape==LoadCursorW(nullptr,id)){precise=true;break;}
    }
-   m.cfg.keep=kept||(!classic&&!link&&!busy&&!text&&!resizePin(edge));
+   // An application-specific cursor controls only who draws the tip.
+   // It must never change the grip offset or the saved pointer mode.
+   bool privateCursor=!classic&&!link&&!busy&&!text&&!resizePin(edge);
    V p={pos.x/scale,pos.y/scale};
    if(suspend){
     m.rebase(p,lb);suspend=false;last=now-1.0/rate;input.clear();lkey=lb;rkey=rb;mkey=mb;
    }
-   float elapsed=float(now-last);last=now;
+   // Resume the same pose after a slow app switch. Only an explicit
+   // suspension, device change or teleport should recenter the pet.
+   float elapsed=min(.05f,float(now-last));last=now;
    m.advance(p,elapsed,link,precise,busy,text,edge);
-   // Preserve the departing contour while it contracts into the
-   // native dot. Never paint over an application's private pointer.
-   drawPin|=!kept&&((classic&&m.letter.u>0)||((classic||link)&&m.waiting.visible()));
    bool seenL=false,seenR=false,seenM=false;
    while(!input.empty()){
     auto event=input.front();input.pop_front();
@@ -291,29 +378,12 @@ class Desktop {
    if(!lb&&m.down&&m.held>.105f)m.event(Event::Up);
    if(!rb&&m.rightDown&&m.rightAge>.105f)m.event(Event::RightUp);
    lkey=lb;rkey=rb;mkey=mb;
-   if(m.opacity<.002f){
-    hide();sleepMode=true;due=now+.034;continue;
-   }
    try{
     region.update(m.bounds(),scale,now);
-    if(region.w!=s->w||region.h!=s->h)s->create(*g,region.w,region.h);
-    g->begin(scale,.5f-float(region.x),.5f-float(region.y));g->clear();
-    m.paint(*g,!drawPin);check(g->end());
-    // A taskbar, popup or always-on-top surface may move above a
-    // WS_EX_TOPMOST layer. Recover on entry without hide/show cycling.
-    bool refresh=false;
-    if(now>=checkStack){
-     checkStack=now+.044;
-     HWND front=GetWindow(layer,GW_HWNDPREV);
-     HWND root=front?GetAncestor(WindowFromPoint(pos),GA_ROOT):nullptr;
-     if(root&&root!=layer&&(GetWindowLongPtrW(root,GWL_EXSTYLE)&WS_EX_TOPMOST))
-      refresh=root!=previousRoot||now-raise>.28;
-     previousRoot=root;
-    }
-    present(*s,region,refresh);
-    if(refresh)raise=now;
+    Surface& frame=frames->draw(m,region,scale,privateCursor);
+    present(frame,region,shown&&order.covered(layer,m,scale));
    }catch(...){
-    stop();g.reset();s.reset();want=false;report(false,false,3);continue;
+    stop();frames.reset();want=false;report(false,false,3);continue;
    }
    sleepMode=m.idle>1.10f&&!m.down&&!m.rightDown&&!m.middleDown&&input.empty()
              &&!m.activeDetail()&&!m.letter.changing()&&!m.wheel.active()&&!m.path.movingHome

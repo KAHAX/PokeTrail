@@ -40,7 +40,7 @@ inline void cursorQA(){
   require(probe::inkCenter==s.colors().accent,"beam lost its centre colour");
   int mid=probe::inkChanges;
   probe::textArea=false;
-  await([&](){return !probe::markExtent&&probe::inkChanges>mid+1;},"dot never came back");
+  await([&](){return probe::markExtent>0&&probe::markExtent<=9&&probe::inkChanges>mid+1;},"dot never came back");
   require(probe::inkChanges>=marks+5,"text cursor skipped the transition");
   require(probe::beamChanges==count&&probe::nset==arrows,"morph rewrote a system role");
   probe::watchInk=false;
@@ -105,8 +105,8 @@ inline void windowQA(){
    hit(ThemeMode);
   }
   require(!u.cfg.night,"theme return");
-  hit(ToggleOutline);hit(ToggleEffects);hit(ToggleKeep);hit(ToggleNap);
-  require(!u.cfg.outline&&!u.cfg.effects&&u.cfg.keep&&!u.cfg.nap,"switches");
+  hit(ToggleOutline);hit(ToggleEffects);hit(ToggleKeep);hit(ToggleAutoFade);
+  require(!u.cfg.outline&&!u.cfg.effects&&u.cfg.keep&&!u.cfg.autoFade,"switches");
   hit(Apply);require(switched==1,"apply");
   for(int key:{SizeBar,StrengthBar,DistanceBar}){
    R r=u.box(key);
@@ -162,9 +162,9 @@ inline void motionQA(){
    require(p.anim.type==Act::Dizzy,"shake recognition");
    wait(12.1f);require(p.nap>1.39f,"sleep");step(p.tip+V{1,0});
    require(p.nap==0&&p.idle==0,"wake");
-   p.cfg.nap=false;
+   p.cfg.autoFade=false;
    for(int i=0;i<140;++i)p.advance(p.tip,.09f);
-   require(p.nap==0,"nap toggle");
+   require(p.nap>1.4f,"automatic rest must be independent of auto fade");
    ++sequences;
   }
   Pet q;q.cfg.theme=id;q.reset({300,240});

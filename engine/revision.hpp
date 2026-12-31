@@ -108,14 +108,18 @@ inline void flickerReport(){
     a.advance(p,dt,false,txt,false,txt);
     float distance=(a.anchor-b.anchor).len();
     jump=max(jump,distance);
-    if(cond!=3)opacity=max(opacity,abs(prev-a.opacity));
+    opacity=max(opacity,abs(prev-a.opacity));
+    require(abs(prev-a.opacity)<5.32f*dt,"text fade stepped");
+    if(t>.80f&&t<2.5f)require(abs(a.opacity-Reading::dim)<1.f/255,"mixed text lost focus");
+    if(t>1.f&&t<2.5f)require(abs(a.opacity-Reading::dim)<.0001f,"reading opacity did not settle");
+    if(t>3.3f&&cond==3)require(a.opacity>.999f,"text fade failed to recover");
     prev=a.opacity;
     resize=max(resize,abs(a.drawSize()-b.drawSize()));
     drift=max(drift,abs(a.view.yaw-b.view.yaw));
     tip=max(tip,(p-a.tip).len());
    }
   }
-  require(jump<.0002f&&resize<.001f&&opacity<.002f&&tip<.001f&&drift<.001f,"text hit altered model");
+  require(jump<.0002f&&resize<.001f&&tip<.001f&&drift<.001f,"text hit altered model");
   printf("text #%d difference %.3f px, step opacity %.4f, resize %.2f px, yaw %.4f, cursor %.2f\n",id,jump,opacity,resize,drift,tip);
  }
 }
@@ -176,7 +180,7 @@ inline void edgeRolesQA(){
   require(probe::inkCenter==s.colors().accent&&probe::edgeColor[i]==s.colors().accent,"edge changed hue");
   require(probe::resizes[i]==before,"animation reinstalled a system role");
   probe::sized=-1;
-  await([&](){return probe::markExtent==0;},"stale direction over the arrow");
+  await([&](){return probe::markExtent>0&&probe::markExtent<=9;},"stale direction over the arrow");
  }
  probe::watchInk=false;
  require(probe::edgeExtent[0]==idle&&probe::edgeColor[0]==s.colors().accent&&probe::activeRGB==s.colors().accent,"native fallback changed");

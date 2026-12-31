@@ -13,8 +13,34 @@ w.seed(0x51f15e)
 const targets=new Set()
 function arc(){
  const op=new Int32Array(w.memory.buffer,w.commands(),w.commandCount()*10)
- for(let k=0;k<op.length;k+=10)if(op[k]===2&&op[k+9]===116)return true
+ for(let k=0;k<op.length;k+=10)if(op[k]===2&&op[k+9]===116){
+   // The disk at the hotspot used to be drawn after the liquid outline.
+   assert.equal(k+10,op.length,'unexpected paint on the hollow wait loop')
+   return true
+ }
  return false
+}
+function reading(i,rate,enabled,keep){
+ const n=50
+ w.selectPet(i,245,146,n,0)
+ let previous=1
+ for(let j=0;j<rate*3;j++){
+  const t=j/rate,x=245+42*Math.sin(t*4)
+  const text=t<1||(t<2&&Math.floor(t*15)%2===0)
+  w.followPet(x,146,1/rate,640,360,3|(enabled?4:0)|(keep?8:0),text?1:0,n,56,1,0)
+  const ops=new Int32Array(w.memory.buffer,w.commands(),w.commandCount()*10)
+  const f=new Float32Array(ops.buffer,ops.byteOffset,ops.length)
+  let sprite=-1
+  for(let k=0;k<ops.length;k+=10)if(ops[k]===6)sprite=k
+  assert.ok(sprite>=0)
+  const alpha=f[sprite+2]
+  assert.ok(Math.abs(previous-alpha)*rate<5.32,'text opacity jumped')
+  if(enabled&&t>.55&&t<2)assert.ok(Math.abs(alpha-.32)<.0002,'flickering inline image gap')
+  if(!enabled||t>2.8)assert.ok(alpha>.999,'disabled or stale text fade')
+  if(keep)assert.equal(sprite+10,ops.length,'native cursor painted twice')
+  else assert.ok(ops.length>sprite+10&&f[ops.length-8]>.999,'hotspot faded with the pet')
+  previous=alpha
+ }
 }
 for(let i=0;i<6;i++){
  const raw=inflateSync(read(join(root,'models/'+i+'.ptm')).subarray(4))
@@ -54,6 +80,9 @@ for(let i=0;i<6;i++){
  assert.ok(minX>=0&&minY>=0&&right<=768&&top<=680,'Projection outside the canvas')
  let spins=0
  for(let rate of [30,60,120]){
+   reading(i,rate,true,false)
+   reading(i,rate,true,true)
+   reading(i,rate,false,false)
    for(let width of [310,720]){
     let n=62,mid=width/2,cy=165.6
     const spacing=width===310?24:0
@@ -104,4 +133,4 @@ assert.equal(w.imageWidth(),0,'Second companion obscures preview controls')
 assert.ok(w.commandCount()>=4,'Missing live hotspot over controls')
 for(let k=0;k<30;k++)w.followPet(110,135,1/60,540,350,7,0,62,56,1,0)
 assert.ok(w.imageWidth()>0,'Companion did not return after leaving controls')
-console.log('PASS six species, showcase, 36 continuous 3/4/5-lap falls and 36 liquid waiting cycles')
+console.log('PASS six species, showcase, 54 reading sequences, 36 continuous 3/4/5-lap falls and 36 hollow waiting cycles')

@@ -36,9 +36,13 @@ struct Letter {
  void advance(Pin wanted,float dt){
   // Ignore single-sample role changes on mixed text/image surfaces.
   // Filter only intent. The displayed point always uses the raw position.
+  // Only count time after the first observation. One frame after a
+  // stall must never be enough to enter or leave text mode.
   if(wanted!=candidate){candidate=wanted;stable=0;}
-  stable=min(.1f,stable+dt);
-  if(stable>=(wanted==Pin::Dot?.046f:.026f))requested=wanted;
+  else stable=min(.25f,stable+dt);
+  float settle=wanted==Pin::Dot?(requested==Pin::Beam?.112f:.042f):
+               wanted==Pin::Beam?.024f:.016f;
+  if(stable>=settle)requested=wanted;
   wanted=requested;
   // Collapse the previous outline before changing axes. Keep the same
   // hotspot and preserve velocity if the pointer brushes the boundary.
@@ -52,6 +56,28 @@ struct Letter {
   if(u>=1&&v>0)v=0;
  }
  bool changing()const{return candidate!=requested||(u>0&&u<1)||form!=requested||(u==0&&requested!=Pin::Dot);}
+};
+// A cursor briefly crossing a word, gutter or inline button should not
+// flash the body. Keep reading intent separate from the contour spring
+// so a native I-beam also works with "keep system cursor" enabled.
+struct Reading {
+ float over=0,away=1,precise=0;
+ Damped fade;
+ bool focused=false;
+ static constexpr float dim=.32f;
+ float advance(bool enabled,bool text,bool fine,bool dragging,float dt){
+  float sample=min(dt,1.f/30.f);
+  over=text?min(.25f,over+sample):0;
+  away=text?0:min(1.f,away+sample);
+  if(over>=.055f)focused=true;
+  if(away>=.185f)focused=false;
+  precise=fine?min(.25f,precise+sample):0;
+  float goal=focused?1.f-dim:dragging&&precise>.14f?.29f:0.f;
+  // Keep position and velocity on reversals, including switch changes.
+  fade.to(enabled?goal:0.f,21.f,.9998f,min(dt,.05f));
+  return 1.f-sat(fade.x);
+ }
+ bool changing()const{return (over>0&&!focused)||(away>0&&focused)||abs(fade.v)>.009f;}
 };
 inline void contact(Paint& g,V p,float radius,C accent,float alpha=1,bool link=false){
  g.dot(p,radius+2.25f,0x16141c,alpha*.16f);

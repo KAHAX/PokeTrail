@@ -61,8 +61,9 @@ struct Pet{
  float held=0,rightAge=0,midAge=0,previousAge=10,dblTime=.42f;
  bool down=false,rightDown=false,middleDown=false,dragging=false,previousLink=false,isBusy=false;
  float time=0,idle=0,sinceGlance=6,linkAmount=0,opacity=1,speed=0,pace=0,fast=0;
- float precisionTime=0,clearTime=0;
- Damped detailFade,whip,brace,corner;bool fineFocus=false;
+ Reading reading;
+ float linkAge=0;
+ Damped whip,brace,corner;
  float gait=0,fly=.32f,press=0,haul=0,hang=0,nap=0;
  float bounceAge=5,lastReverse=5,travel=0,reversed=0,stopTime=1;
  Damped spacing;
@@ -270,9 +271,8 @@ struct Pet{
   bool still=diff.len2()<1e-5f&&!down&&!rightDown&&!middleDown;
   if(still)idle+=dt;
   if(down&&!dragging&&(p-pressedAt).len2()>sq(5.0f)&&held>.025f){dragging=true;rig.cut(.067f);}
-  if(!previousLink&&link)hoverAge=0;
-  previousLink=link;isBusy=busy;
-  letter.advance(cfg.keep||busy||waiting.visible()?Pin::Dot:text?Pin::Beam:edge,dt);
+  isBusy=busy;
+  letter.advance(busy||waiting.visible()?Pin::Dot:text?Pin::Beam:edge,dt);
   waiting.advance(busy,letter.u<=0,dt);
   if(waiting.busy){
    if(nap>0||anim.type==Act::Glance)wake();
@@ -280,18 +280,17 @@ struct Pet{
    // freeze the normal idle gesture midway through an ear twitch.
    idle=0;sinceGlance=0;
   }
-  // Crossing a line of text changes only the pointer. The character
-  // stays the same size, on the same foot and on the same render clock.
-  // Leave the pet at constant opacity across glyphs, images and typing.
-  // Reserve a small fade for a deliberate precision drag.
-  bool fine=precision||text||resizePin(edge);
-  precisionTime=fine?min(.5f,precisionTime+dt):0.f;
-  clearTime=fine?0.f:min(.5f,clearTime+dt);
-  if(precisionTime>.142f)fineFocus=true;
-  if(clearTime>.121f)fineFocus=false;
-  detailFade.to(fineFocus&&dragging?.29f:0.f,19.f,.989f,dt);
-  opacity=1-sat(detailFade.x);
-  linkAmount=follow(linkAmount,link?1.f:0.f,17,dt);
+  // Opacity affects only the painted companion, never its pose, scale,
+  // follow clock or the click point. Ignore inline link noise while a
+  // text contour is active so it cannot restart the arrival bounce.
+  opacity=reading.advance(cfg.autoFade,text,precision||resizePin(edge),dragging,dt);
+  link=link&&!busy&&!waiting.visible()&&letter.requested==Pin::Dot&&letter.u==0;
+  linkAge=link==previousLink?0:linkAge+min(dt,.033f);
+  if(linkAge>=(link?.035f:.055f)){
+   if(link)hoverAge=0;
+   previousLink=link;linkAge=0;
+  }
+  linkAmount=follow(linkAmount,previousLink?1.f:0.f,24,dt);
   anim.age+=dt;if(anim.age>=anim.duration)anim.type=Act::None;
   steer(diff,dt);
   // A long coast can outlast the idle timer. Leave the recovery clear
@@ -303,8 +302,8 @@ struct Pet{
   recoil.to(.177f*at(clickAge,.240f,.056f),57.f,.99f,dt);
   float pop=hoverAge<.30f?sq(sin(hoverAge/.30f*pi)):0.f;
   hoverLift.to(pop*(down?0:smooth(.14f,.31f,clickAge)),41.f,.95f,dt);
-  if(cfg.nap&&idle>10.5f)nap=min(6.f,nap+dt);else if(nap>0)wake();
-  if(idle>3.7f&&sinceGlance>5.7f&&anim.type==Act::None&&nap<=0&&(idle<6.9f||!cfg.nap)){
+  if(idle>10.5f)nap=min(6.f,nap+dt);else if(nap>0)wake();
+  if(idle>3.7f&&sinceGlance>5.7f&&anim.type==Act::None&&nap<=0&&idle<6.9f){
    begin(Act::Glance,id==Karp?1.44f:2.1f);sinceGlance=0;
   }
   float hold=down?smooth(.08f,.25f,held):0;
@@ -335,7 +334,7 @@ struct Pet{
   compose(dt);
  }
  bool activeDetail()const{
-  return dizzy.active()||isBusy||waiting.visible()||busyBlend.x>.005f||(nap<.2f&&life.active());
+  return reading.changing()||linkAge>0||dizzy.active()||isBusy||waiting.visible()||busyBlend.x>.005f||(nap<.2f&&life.active());
  }
  float drawSize()const{return currentSize;}
  float reach()const{return tap.x+.055f*press;}

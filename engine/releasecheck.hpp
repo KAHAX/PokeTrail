@@ -137,14 +137,20 @@ inline void transientQA(){
  require(!cursor.sample(2.14,pt,marker,hidden),"pointer lock ignored");
  probe::confined=false;
  require(immersiveCursor(pt,nullptr,true),"old I-beam leaked into a new full-screen app");
+ probe::textArea=true;
+ require(cursor.sample(2.15,pt,marker,hidden)&&marker==saved,"editor lost its I-beam");
+ probe::textArea=false;
+ require(cursor.sample(2.16,pt,marker,hidden)&&marker!=saved,"expected one real arrow sample");
+ probe::misses=1;
+ require(cursor.sample(2.56,pt,marker,hidden)&&hidden&&marker==saved,"arrow before key repeat hid the overlay");
  probe::hit=0;probe::textArea=false;probe::suppressed=true;
- require(!cursor.sample(2.2,pt,marker,hidden),"touch suppression ignored");
+ require(!cursor.sample(2.6,pt,marker,hidden),"touch suppression ignored");
  probe::suppressed=false;
- require(cursor.sample(2.21,pt,marker,hidden)&&!hidden&&marker!=saved,"arrow lost after suppression");
+ require(cursor.sample(2.61,pt,marker,hidden)&&!hidden&&marker!=saved,"arrow lost after suppression");
  probe::misses=2;probe::caret=true;
- require(cursor.sample(2.65,pt,marker,hidden)&&hidden,"focused text with a parked arrow disappeared");
+ require(cursor.sample(3.05,pt,marker,hidden)&&hidden,"focused text with a parked arrow disappeared");
  probe::caret=false;
- require(!cursor.sample(2.7,pt,marker,hidden),"immersive non-editor should stay hidden");
+ require(!cursor.sample(3.1,pt,marker,hidden),"immersive non-editor should stay hidden");
  probe::foreground=nullptr;DestroyWindow(editor);
  Letter form;
  for(int n=0;n<400;n++)form.advance(n%2?Pin::Beam:Pin::Dot,1/120.f);
@@ -176,12 +182,12 @@ inline void transientQA(){
 }
 inline void versionQA(){
  using namespace releases;
- require(parse("2.2.0\n",6)==current&&parse("2.2.1\r\n",7)>current&&parse("2.1.1",5)<current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
- for(auto s:{"","<html>","v2.2.0","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.2.1 https://example.invalid"})
+ require(parse("2.2.1\n",6)==current&&parse("2.2.2\r\n",7)>current&&parse("2.2.0",5)<current&&parse("2.1.1",5)<current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
+ for(auto s:{"","<html>","v2.2.1","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.2.2 https://example.invalid"})
   require(!parse(s,strlen(s)),"invalid version accepted");
  Studio u;int clicked=0;u.onUpdate=[&](){clicked++;};
  for(bool dark:{false,true}){
-  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.2.1",5)):L"";
+  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.2.2",5)):L"";
   u.tick(.02f);V point=middle(u.box(CheckUpdate));u.press(point,1,false);u.release(point,1);
   Paint g;Surface surf;surf.create(g,720,634);g.begin();u.render(g);check(g.end());
   snap(dark?L"../checks/update-ready.png":L"../checks/update-idle.png",surf);

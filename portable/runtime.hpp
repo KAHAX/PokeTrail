@@ -34,7 +34,7 @@ struct LiveScene {
  }
  void frame(V p,float dt,R desktop,int flags,int pointer,float size,float power,float scale){
   auto& cfg=pet.cfg;
-  cfg.outline=flags&1;cfg.effects=flags&2;cfg.nap=flags&4;cfg.keep=flags&8;
+  cfg.outline=flags&1;cfg.effects=flags&2;cfg.autoFade=flags&4;cfg.keep=flags&8;
   cfg.size=clamp(int(size),Smallest,Biggest);cfg.power=clamp(int(power),0,100);
   bool busy=pointer==8;
   pet.screen=desktop;pointer=busy?0:clamp(pointer,0,6);

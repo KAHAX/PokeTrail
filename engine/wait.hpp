@@ -63,14 +63,6 @@ struct Waiting {
   stroke(dark+white,White,1);
   stroke(dark,0x30252d,1);
   g.shape(path,n,color,1,1,true);
-  // Preserve a tiny, fixed centre as the liquid moves outwards. Windows
-  // also keeps this centre in hardware in case the overlay is stalled.
-  float b=smooth(.22f,.70f,u);
-  if(b>.001f){
-   g.dot(p,1.94f,White,b);
-   g.dot(p,1.44f,0x30252d,b);
-   g.dot(p,.94f,color,b);
-  }
  }
  void look(View& view,int id,float weight,float size,float& ground)const{
   if(weight<.001f)return;

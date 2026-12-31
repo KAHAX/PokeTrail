@@ -90,7 +90,10 @@ inline void Pet::paint(Paint& g,bool hardware,int slot){
  auto paintTip=[&](){
   if(hardware||cfg.keep)return;
   if(waiting.visible())waiting.paint(g,tip,themes[id].accent);
-  else if(previousLink)contact(g,tip,4.55f,themes[id].accent,1,true);
+  else if(letter.u==0&&linkAmount>.001f){
+   contact(g,tip,mix(3.87f,4.55f,linkAmount),themes[id].accent);
+   g.dot(tip,1.73f,0x352532,.86f*linkAmount);
+  }
   else pointerShape(g,tip,themes[id].accent,letter.form,letter.u);
  };
  if(opacity<.002f){paintTip();return;}

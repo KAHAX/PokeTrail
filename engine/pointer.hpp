@@ -13,15 +13,13 @@ struct Stencil {
  int h=n/2;float unit=n/32.f;
  g.begin(unit*samples);g.clear();
  V center{(h+.5f)/unit,(h+.5f)/unit};
- // A small visible centre remains in the hardware cursor even if the
- // overlay or its render thread stalls. It fits inside every contour.
+ // Keep a visible hardware fallback even if the renderer stalls. The
+ // two busy roles have a hollow track, never a dot in the moving ring.
  if(code==-2){
-  g.dot(center,1.44f,0x30252d);
-  g.dot(center,.94f,theme.accent);
+  g.circle(center,6.75f,theme.accent,.62f,1.f);
  }
  else if(code<0){
-  g.dot(center,1.73f,0x30252d);
-  g.dot(center,1.08f,theme.accent);
+  g.dot(center,1.13f,theme.accent);
  }
  else if(link)contact(g,center,4.55f,theme.accent,1,true);
  else pointerShape(g,center,theme.accent,Letter::type(code),Letter::amount(code));
@@ -297,13 +295,14 @@ public:
   }
   // Install exactly once per theme. Swapping OCR_NORMAL/OCR_IBEAM on
   // each morph frame invalidates native cursors in unrelated windows.
-  // Keep arrow and link fully native. Beam and sizing animations share
-  // a stable centre and are composited with the pet in one presentation.
+  // Use identical hardware pixels for every non-busy role. Windows can
+  // change roles between presents, even several times on a single word.
+  // All silhouettes are drawn with the companion in one presentation.
   try{
    Stencil stencil;
    owns=true;
    for(int i=0;i<cursorRoles;i++){
-    HCURSOR h=stencil.make(i==1,theme,i>=waitRole?-2:i>=2?-1:0);
+    HCURSOR h=stencil.make(false,theme,i>=waitRole?-2:-1);
     if(!h||!SetSystemCursor(h,cursorRole(i))){release();return false;}
    }
   }catch(...){release();return false;}

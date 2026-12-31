@@ -18,6 +18,7 @@
 #include "freehand.hpp"
 #include "inkcheck.hpp"
 #include "releasecheck.hpp"
+#include "readingcheck.hpp"
 #include "busycheck.hpp"
 #include "phasecheck.hpp"
 #include "revision.hpp"
@@ -127,7 +128,8 @@ int wmain(int argc,wchar_t** argv){
   else if(argc>1&&wstring(argv[1])==L"featuregif")featureFilm(true,argc>2);
   else if(argc>1&&wstring(argv[1])==L"resize"){sizeStudioQA();edgeRolesQA();}
   else if(argc>1&&wstring(argv[1])==L"held"){heldAngles();gripSheet();}
-  else if(argc>1&&wstring(argv[1])==L"flicker")flickerReport();
+  else if(argc>1&&wstring(argv[1])==L"flicker"){flickerReport();readingQA();trayQA();}
+  else if(argc>1&&wstring(argv[1])==L"morph")morphPixelsQA();
   else if(argc>1&&wstring(argv[1])==L"panel")panelOrbitQA();
   else if(argc>1&&wstring(argv[1])==L"tumble")tumbleReel(argc>2);
   else if(argc>1&&wstring(argv[1])==L"overlay")tumbleOverlayQA();
