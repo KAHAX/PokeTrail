@@ -27,7 +27,8 @@ NSStatusBar NSMenu NSMenuItem NSScreen NSEvent NSButton NSFont NSAlert NSWorkspa
  globals="""NSWorkspaceWillSleepNotification NSWorkspaceDidWakeNotification NSWorkspaceSessionDidResignActiveNotification
  NSWorkspaceSessionDidBecomeActiveNotification NSWorkspaceScreensDidSleepNotification NSWorkspaceScreensDidWakeNotification""")
 framework('Foundation','C',classes="""NSAutoreleasePool NSString NSRunLoop NSNotificationCenter NSProcessInfo NSBundle
- NSArray NSData NSUserDefaults NSDictionary NSNumber NSTimer NSURL NSDate NSFileManager""", globals='NSRunLoopCommonModes NSDefaultRunLoopMode')
+ NSArray NSData NSUserDefaults NSDictionary NSNumber NSTimer NSURL NSDate NSFileManager
+ NSURLRequest NSURLSession NSURLSessionConfiguration""", globals='NSRunLoopCommonModes NSDefaultRunLoopMode')
 framework('CoreFoundation','A',globals='__CFConstantStringClassReference')
 framework('CoreGraphics','A',functions="""
 CGContextSaveGState CGContextRestoreGState CGContextTranslateCTM CGContextScaleCTM CGContextSetAlpha

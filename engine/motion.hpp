@@ -64,6 +64,7 @@ struct Pet{
  Damped detailFade,whip,brace,corner;bool fineFocus=false;
  float gait=0,fly=.32f,press=0,haul=0,hang=0,nap=0;
  float bounceAge=5,lastReverse=5,travel=0,reversed=0,stopTime=1;
+ Damped spacing;
  float clickAge=5,hoverAge=9,currentSize=DefaultSize;
  V lastDirection{1,0};int id=-1;bool initial=false;
  Gesture anim;Animation rig;View view;Body body;std::deque<Mark> sparks;
@@ -78,9 +79,10 @@ struct Pet{
   initial=true;tip=previousDown=pressedAt=p;down=button;
   constexpr float stepOff[]={.235f,.805f,.88f,.813f,.18f,.07f};
   gait=stepOff[id];beat.x=id==Mew?.6f:.36f;
-  aim.x=side.x=p.x>screen.right-currentSize*1.05f?-1.f:1.f;
+  spacing.x=float(clamp(cfg.distance,0,MaxDistance));
+  aim.x=side.x=p.x>screen.right-currentSize*1.05f-spacing.x?-1.f:1.f;
   aim.y=p.y<screen.top+currentSize*1.02f?1.f:-1.f;
-  path.reset(id,aim,p,currentSize);turn.x=sin(path.yaw.a);time=.15f;compose(0);
+  path.reset(id,aim,p,currentSize,spacing.x);turn.x=sin(path.yaw.a);time=.15f;compose(0);
  }
  void reset(V p){rebase(p);}
  void wake(){
@@ -168,7 +170,8 @@ struct Pet{
   }else stopTime+=dt;
   // Reserve a parking place. Use hysteresis near the two edges so tiny
   // corrections to the mouse don't make the resting character swap sides.
-  float need=min(size*(dragging?1.36f:1.10f),width(screen)*.42f);
+  spacing.to(down?0.f:float(clamp(cfg.distance,0,MaxDistance)),down?36.f:20.f,1.f,dt);
+  float need=min(size*(dragging?1.36f:1.10f)+spacing.x,width(screen)*.42f);
   if(tip.x>screen.right-need)aim.x=-1;
   else if(tip.x<screen.right-need-.14f*size||tip.x<screen.left+need)aim.x=1;
   if(tip.y<screen.top+size*1.05f)aim.y=1;
@@ -180,7 +183,8 @@ struct Pet{
   engaged=engaged||dizzy.active();
   if(engaged&&!path.movingHome)path.stillAge=min(path.stillAge,.274f);
   path.update(id,aim,tip,delta,size,dt,cfg.strength(),down&&(dragging||held>.076f),dizzy.lock,dizzy.heading,
-              dizzy.center,dizzy.support,dizzy.carry);
+              dizzy.center,dizzy.support,dizzy.carry,spacing.x);
+  dizzy.coastHeading(path.yaw);
   float gripFrequency=id==Bulb?bulbFollow:148.f;
   holdLagX.track(delta.x,dt,gripFrequency,.94f);
   holdLagY.track(delta.y,dt,gripFrequency,.94f);
@@ -268,13 +272,14 @@ struct Pet{
   letter.advance(cfg.keep?Pin::Dot:text?Pin::Beam:edge,dt);
   // Crossing a line of text changes only the pointer. The character
   // stays the same size, on the same foot and on the same render clock.
-  // Fade slightly after a deliberate dwell, not between glyphs or lines.
+  // Leave the pet at constant opacity across glyphs, images and typing.
+  // Reserve a small fade for a deliberate precision drag.
   bool fine=precision||text||resizePin(edge);
   precisionTime=fine?min(.5f,precisionTime+dt):0.f;
   clearTime=fine?0.f:min(.5f,clearTime+dt);
   if(precisionTime>.142f)fineFocus=true;
   if(clearTime>.121f)fineFocus=false;
-  detailFade.to(fineFocus?(down?.57f:.30f):0.f,19.f,.989f,dt);
+  detailFade.to(fineFocus&&dragging?.29f:0.f,19.f,.989f,dt);
   opacity=1-sat(detailFade.x);
   linkAmount=follow(linkAmount,link?1.f:0.f,17,dt);
   anim.age+=dt;if(anim.age>=anim.duration)anim.type=Act::None;

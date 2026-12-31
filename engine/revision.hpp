@@ -24,10 +24,10 @@ inline void landingSheet(){
  Paint g;Surface s;s.create(g,1890,1080);g.begin();g.clear(White,1);
  for(int id=0;id<Count;id++){
   V c{105,113};Pet m;m.cfg.size=117;m.cfg.theme=id;
-  auto target=[&](float t){V r=dir(pi-tau*min(t/.61f,2.f))*(117*.59f);r.y*=.74f;return c+r;};
+  auto target=[&](float t){V r=dir(pi-tau*min(t/.61f,5.1f))*(117*.59f);r.y*=.74f;return c+r;};
   m.reset(target(0));int j=0;
   constexpr float ages[]={.138f,.307f,.393f,.474f,.601f,1.08f,1.689f,1.764f,1.89f};
-  for(int n=1;n<500&&j<9;n++){
+  for(int n=1;n<916&&j<9;n++){
    m.advance(target(n/120.f),1.f/120.f);
    if(!m.dizzy.active()||m.dizzy.age<ages[j])continue;
    V move{float(j*210),float(id*180)};
@@ -167,20 +167,19 @@ inline void edgeRolesQA(){
  Desktop d;d.configure(s);d.start(nullptr);d.enable(true);
  await([&](){return probe::frame>2&&probe::resizes[4]>0;},"native edge lease");
  int n=probe::frame,idle=probe::edgeExtent[4];
- require(idle>5,"idle resize cursor is empty");
+ require(idle>=2,"native resize fallback is empty");
+ probe::watchInk=true;
  for(int i:{0,2,1,3,4,0}){
-  int before=probe::resizes[i];
+  int before=probe::resizes[i],base=probe::frame;
   probe::sized=i;
-  await([&](){return probe::resizes[i]>=before+5;},"edge did not expand");
-  await([&](){return probe::edgeExtent[i]>idle*1.36f;},"edge arrow did not extend");
-  require(probe::edgeColor[i]==s.colors().accent,"edge changed hue");
-  int base=probe::frame;
-  await([&](){return probe::frame-base>=8;},"desktop presentation");
-  for(int j=0;j<5;j++)if(i!=j)
-   require(probe::edgeExtent[j]==idle&&probe::edgeColor[j]==s.colors().accent,"stale direction left behind");
+  await([&](){return probe::frame-base>=8&&probe::markExtent>=(i==2||i==3?11:13);},"edge did not extend on the DIB");
+  require(probe::inkCenter==s.colors().accent&&probe::edgeColor[i]==s.colors().accent,"edge changed hue");
+  require(probe::resizes[i]==before,"animation reinstalled a system role");
+  probe::sized=-1;
+  await([&](){return probe::markExtent==0;},"stale direction over the arrow");
  }
- probe::sized=-1;
- await([&](){return probe::edgeExtent[0]==idle&&probe::edgeColor[0]==s.colors().accent&&probe::activeRGB==s.colors().accent;},"failed to restore round pin");
+ probe::watchInk=false;
+ require(probe::edgeExtent[0]==idle&&probe::edgeColor[0]==s.colors().accent&&probe::activeRGB==s.colors().accent,"native fallback changed");
  d.enable(false);
  await([&](){return probe::edgeRestores[4]>=1;},"resize restoration");
  // Fail halfway through another lease, after the arrow and text role.
@@ -189,7 +188,7 @@ inline void edgeRolesQA(){
  await([&](){return probe::edgeRestores[4]>=2;},"incomplete edge rollback");
  d.shutdown();
  for(int j=0;j<5;j++){
-  printf("edge %d animated %d, restored %d\n",j,int(probe::resizes[j]),int(probe::edgeRestores[j]));
+  printf("edge %d installed %d, restored %d\n",j,int(probe::resizes[j]),int(probe::edgeRestores[j]));
   require(probe::edgeRestores[j]==2,"edge restored to wrong role");
  }
  require(probe::restore==2&&probe::linkRestores==2&&probe::beamRestores==2&&
@@ -303,10 +302,10 @@ inline void floorQA(){
   for(int hz:{60,144,240})for(int sign:{1,-1})for(int px:{36,56,112}){
    Pet p;p.cfg.theme=id;p.cfg.size=px;
    V c{480,410},last{},step{};
-   auto point=[&](float t){V u=dir(pi+sign*tau*min(2.f,t/.566f));return c+u*(.74f*px);};
+   auto point=[&](float t){V u=dir(pi+sign*tau*min(5.1f,t/.566f));return c+u*(.74f*px);};
    p.reset(point(0));
    float age=0,base=0;
-   for(int j=1;j<=int(4*hz);j++){
+   for(int j=1;j<=int(7.5f*hz);j++){
     p.advance(point(j/float(hz)),1.f/hz);
     auto& f=p.dizzy;auto& v=p.view;
     if(!f.active()||f.age<.01f)continue;

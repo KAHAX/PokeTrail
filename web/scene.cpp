@@ -13,13 +13,15 @@ ENTRY(reserve) BYTE* reserve(int i,unsigned count){
  bytes.resize(count);return bytes.data();
 }
 ENTRY(install) int install(int i){return readModel(i,bytes.data(),unsigned(bytes.size()));}
-ENTRY(selectPet) int selectPet(int i,float x,float y,int size){
+ENTRY(selectPet) int selectPet(int i,float x,float y,int size,int distance){
  if(!valid(i)||!model(i).nb)return 0;
+ scene.pet.cfg.distance=clamp(distance,0,MaxDistance);
  scene.reset(i,x,y,float(size));return 1;
 }
 ENTRY(sendEvent) void sendEvent(int e,float a,float x,float y){scene.input(e,a,x,y);}
-ENTRY(followPet) void followPet(float x,float y,float dt,float width,float height,int flags,int pin,float size,float power,float scale){
+ENTRY(followPet) void followPet(float x,float y,float dt,float width,float height,int flags,int pin,float size,float power,float scale,int distance){
  drawing=&scene.canvas;
+ scene.pet.cfg.distance=clamp(distance,0,MaxDistance);
  scene.frame({x,y},dt,rect(0,0,width,height),flags,pin,size,power,scale);
 }
 ENTRY(showcase) void showcase(int i,float size,float dt,float x,float y,int state){
@@ -45,5 +47,6 @@ ENTRY(sprite) const unsigned* sprite(){
  return rgba.data();
 }
 ENTRY(status) int status(){const auto& p=scene.pet;
- return p.id|(p.down?8:0)|(p.wheel.active()?16:0)|(p.dizzy.active()?32:0)|(p.nap>1?64:0)|(p.idle>2?128:0);
+ return p.id|(p.down?8:0)|(p.wheel.active()?16:0)|(p.dizzy.active()?32:0)|(p.nap>1?64:0)|(p.idle>2?128:0)|
+  (p.dizzy.active()&&p.dizzy.age>=-Dizzy::stagger?256:0)|(p.dizzy.down>.4f?512:0);
 }

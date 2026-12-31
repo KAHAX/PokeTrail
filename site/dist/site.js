@@ -2,7 +2,7 @@
 (()=>{
  const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)];
  const root=document.documentElement, body=document.body, stage=$('#hero-pet');
- const deck=$('#playground'), dialog=$('#panel-dialog'), samples=$('#sample'), size=$('#size');
+ const deck=$('#playground'), dialog=$('#panel-dialog'), samples=$('#sample'), size=$('#size'), distance=$('#distance');
  const cake=$('#cake-dialog'),modalOpen=()=>dialog.open||cake.open;
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const coarse=matchMedia('(hover: none)').matches;
@@ -99,7 +99,12 @@
  }
  $('#pause').onclick=()=>{flags.paused=!flags.paused;power()};
  power();
- size.oninput=()=>{$('#size-out').value=size.value+' px';mouse.changed=clock();if(flags.paused){flags.paused=false;power()}};
+ size.oninput=distance.oninput=()=>{
+   $('#size-out').value=size.value+' px';
+   $('#distance-out').value='+'+distance.value+' px';
+   mouse.changed=clock();
+   if(flags.paused){flags.paused=false;power()}
+ };
  let edge=$('#edge'),grip=$('#resize'),edgeStart=0,edgeWidth=0;
  function resizeInput(width){edge.style.width=px(clamp(width,154,deck.clientWidth-45))}
  grip.onpointerdown=e=>{
@@ -124,7 +129,7 @@
    console.warn('PokéTrail renderer',e);hide();failed=true;
    const note=$('#engine-note');note.hidden=false;note.textContent='当前环境无法运行实时 3D。请用新版浏览器访问，或下载桌面版体验完整动作。';
    $('#pause').disabled=true;$('#pause').lastElementChild.textContent='静态预览';
-   all('[data-demo],#size').forEach(x=>x.disabled=true);
+   all('[data-demo],#size,#distance').forEach(x=>x.disabled=true);
  }
  function plainHero(){
    if(worker)worker.terminate();worker=null;framePending=false;
@@ -228,7 +233,7 @@
    const api=engine.api,draw=TrailKit.render(canvas,api);
    let prev=0,theme=-1,displaySize=0,scale=0;
    function reset(x,y,n){
-     if(!api.selectPet(active,x,y,n))throw Error("Model not ready");
+     if(!api.selectPet(active,x,y,n,+distance.value))throw Error("Model not ready");
      theme=active;prev=0;
    }
    function send(e,a,x,y){if(theme===active)api.sendEvent(e,a,x,y)}
@@ -242,7 +247,7 @@
        canvas.style.width=canvas.style.height=px(canvas.width/dpi);
      }
      const ox=Math.round(canvas.width*.5-x*dpi)/dpi,oy=Math.round(canvas.height*.5-y*dpi)/dpi;
-     api.followPet(x,y,dt,w,h,7|(link?16:0),pin,n,56,dpi);
+     api.followPet(x,y,dt,w,h,7|(link?16:0),pin,n,56,dpi,+distance.value);
      draw(ox,oy,dpi);canvas.style.transform='translate3d('+px(-ox)+','+px(-oy)+',0)';
      return api.status();
    }
@@ -309,7 +314,7 @@
    lastBits=buddy.paint(t,mouse.x,mouse.y,document.documentElement.clientWidth,innerHeight,mouse.pin,mouse.link,+size.value);
    if(!body.classList.contains('live'))body.classList.add('live');
  }
- const lines={move:'移动鼠标，看看它怎么转身',tap:'单击一次，再连点两下',hold:'按住左键，慢慢拖动',roll:'滚动滚轮，连续翻转',spin:'朝同一方向，快速绕它画两圈'};
+ const lines={move:'移动鼠标，看看它怎么转身',tap:'单击一次，再连点两下',hold:'按住左键，慢慢拖动',roll:'滚动滚轮，连续翻转',spin:'朝同一方向，快速绕它画五圈'};
  let playAt=0,markers=new Set(),loading=false,playTime=0,noticed=false;
  function resetDemo(){
    playAt=0;markers.clear();demo=null;
@@ -359,13 +364,13 @@
      pilot.reset(start,midY,tier);
    }
    const sec=(t-playAt)*.001;playTime=t;
-   if(sec>(demo==='spin'?4.2:demo?3.6:6.9)){resetDemo();return}
+   if(sec>(demo==='spin'?7.25:demo?3.6:6.9)){resetDemo();return}
    let x=midX-.18*tier,y=midY+.15*tier;
    const send=(key,at,e,a=0)=>{
      if(sec>=at&&!markers.has(key)){pilot.send(e,a,x,y);markers.add(key)}
    };
    if(demo==='spin'){
-     const theta=Math.PI+Math.PI*2*Math.min(2,sec/.56);
+     const theta=Math.PI+Math.PI*2*Math.min(5.04,sec/.52);
      x=midX+Math.cos(theta)*tier*.73;y=midY+Math.sin(theta)*tier*.73;
    }else if(demo==='tap'){
      x-=Math.max(0,.33-sec)*width*.74;
@@ -384,7 +389,11 @@
      if(!demo){send(1,2.18,0);send(2,2.27,1)}
    }
    const bits=pilot.paint(t,x,y,width,height,0,false,tier);
-   if(demo==='spin'&&(bits&32))note.textContent='转晕了！休息一下';
+   if(demo==='spin'&&(bits&32)){
+     if(bits&512)markers.add('landed');
+     const label=bits&512?'转晕了，休息一下':markers.has('landed')?'慢慢起身':bits&256?'摇摇晃晃…':'顺势再转一两圈';
+     if(note.textContent!==label)note.textContent=label;
+   }else if(demo==='spin'&&sec>5.5)note.textContent='恢复跟随';
    $('.placeholder').hidden=true;el.style.display='block';
  }
  function loop(t){

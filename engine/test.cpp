@@ -17,6 +17,7 @@
 #include "gesturescheck.hpp"
 #include "freehand.hpp"
 #include "inkcheck.hpp"
+#include "releasecheck.hpp"
 #include "phasecheck.hpp"
 #include "revision.hpp"
 #include "highlights.hpp"
@@ -108,6 +109,10 @@ int wmain(int argc,wchar_t** argv){
  try{
   double t=seconds();library.load();fprintf(stderr,"Load %.1fms\n",(seconds()-t)*1000);
   if(argc>1&&wstring(argv[1])==L"shell")shellCheck();
+  else if(argc>1&&wstring(argv[1])==L"release"){thresholdQA();sustainedQA();spacingQA();transientQA();versionQA();}
+  else if(argc>1&&wstring(argv[1])==L"gap")spacingQA();
+  else if(argc>1&&wstring(argv[1])==L"updates")versionQA();
+  else if(argc>1&&wstring(argv[1])==L"feed"){int latest=releases::fetch();printf("version feed %d\n",latest);require(latest==releases::current,"production update feed");}
   else if(argc>1&&wstring(argv[1])==L"sides"){angleSheet();vineCheck();}
   else if(argc>1&&wstring(argv[1])==L"sparks"){flashSheet();arcCheck();}
   else if(argc>1&&wstring(argv[1])==L"recovery")recoveryQA();

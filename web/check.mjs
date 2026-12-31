@@ -49,14 +49,19 @@ for(let i=0;i<6;i++){
  for(let rate of [30,60,120]){
    for(let width of [310,720]){
     let n=62,mid=width/2,cy=165.6
-    w.selectPet(i,mid-.73*n,cy,n)
-    let dizzy=false
-    for(let j=0;j<rate*1.85;j++){
-      const theta=Math.PI+Math.PI*2*Math.min(2,j/rate/.56)
-      w.followPet(mid+Math.cos(theta)*n*.73,cy+Math.sin(theta)*n*.73,1/rate,width,360,7,0,n,56,1.0)
-      if(w.status()&32){dizzy=true;break}
+    const spacing=width===310?24:0
+    w.selectPet(i,mid-.73*n,cy,n,spacing)
+    let dizzy=false,stagger=false,down=false
+    for(let j=0;j<rate*7.25;j++){
+      const theta=Math.PI+Math.PI*2*Math.min(5.04,j/rate/.52)
+      w.followPet(mid+Math.cos(theta)*n*.73,cy+Math.sin(theta)*n*.73,1/rate,width,360,7,0,n,56,1.0,spacing)
+      const bits=w.status()
+      if(bits&32){assert.ok(j/rate/.52>=4.999,'Dizzy before five laps');dizzy=true}
+      if(bits&256)stagger=true
+      if(bits&512){assert.ok(stagger);down=true}
     }
-    spins+=dizzy
+    assert.equal(w.status()&32,0,'Did not recover')
+    spins+=dizzy&&stagger&&down
    }
  }
  console.log('species',i,'hero bounds',[minX,minY,right,top].map(Math.round),'ms',cost,'spin',spins,'/ 6')

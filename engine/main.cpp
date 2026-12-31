@@ -2,10 +2,12 @@
 #include "studio.hpp"
 #include "upgrade.hpp"
 #include "login.hpp"
+#include "update.hpp"
 
 namespace trail {
-constexpr const wchar_t* appClass=L"PokeTrail.Desktop.2.0.1";
-constexpr UINT trayMessage=WM_APP+28,restoreMessage=WM_APP+30;
+constexpr const wchar_t* appClass=L"PokeTrail.Desktop.2.1.0";
+constexpr UINT trayMessage=WM_APP+28,restoreMessage=WM_APP+30,versionMessage=WM_APP+31;
+constexpr UINT_PTR updateTimer=51;
 constexpr int hotID=517;
 inline wstring folder(){
  PWSTR tmp=nullptr;
@@ -25,6 +27,8 @@ struct PreferencesFile {
        &size,&speed,&theme,&outline,&effects,&nap,&keep,&night)==8){
    cfg.size=clamp(size,Smallest,Biggest);cfg.power=clamp(speed,0,100);cfg.theme=clamp(theme,0,Count-1);
    cfg.outline=outline!=0;cfg.keep=keep!=0;cfg.effects=effects!=0;cfg.nap=nap!=0;cfg.night=night!=0;
+   int distance=0;
+   if(fscanf(f,"\ndistance=%d",&distance)==1)cfg.distance=clamp(distance,0,MaxDistance);
   }
   fclose(f);return cfg;
  }
@@ -33,8 +37,8 @@ struct PreferencesFile {
   CreateDirectoryW(dir.c_str(),nullptr);
   auto temp=dir+L"\\settings.tmp",file=dir+L"\\settings.ini";
   auto f=_wfopen(temp.c_str(),L"wb");if(!f)return false;
-  auto n=fprintf(f,"PokeTrail 1\nsize=%d\nspeed=%d\nspecies=%d\noutline=%d\neffects=%d\nnap=%d\nkeep=%d\nnight=%d\n",
-   s.size,s.power,s.theme,int(s.outline),int(s.effects),int(s.nap),int(s.keep),int(s.night));
+  auto n=fprintf(f,"PokeTrail 1\nsize=%d\nspeed=%d\nspecies=%d\noutline=%d\neffects=%d\nnap=%d\nkeep=%d\nnight=%d\ndistance=%d\n",
+   s.size,s.power,s.theme,int(s.outline),int(s.effects),int(s.nap),int(s.keep),int(s.night),s.distance);
   return !fclose(f)&&n>0&&MoveFileExW(temp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
  }
 };
@@ -67,6 +71,8 @@ class App {
  NOTIFYICONDATAW ni{};
  float scale=1;
  bool tray=false,closing=false,tracked=false,dirty=false;
+ int announced=0;
+ bool manualCheck=false;
  bool hasFocus=false,presenting=false;
  UINT taskCreated=0;
  double tickAt=0,next=0,saveAt=0,rendered=0,lastInput=0,displayHz=120;
@@ -90,15 +96,59 @@ class App {
   ni.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP|NIF_SHOWTIP;ni.uCallbackMessage=trayMessage;
   ni.hIcon=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(101),IMAGE_ICON,
    GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED);
-  wcscpy_s(ni.szTip,u.active?L"PokéTrail 2.0.1 · 桌面指针已启用":L"PokéTrail 2.0.1 · 点击打开伙伴面板");
+  wcscpy_s(ni.szTip,u.active?L"PokéTrail 2.1.0 · 桌面指针已启用":L"PokéTrail 2.1.0 · 点击打开伙伴面板");
   tray=!!Shell_NotifyIconW(NIM_ADD,&ni);
   if(tray){ni.uVersion=NOTIFYICON_VERSION_4;Shell_NotifyIconW(NIM_SETVERSION,&ni);}
  }
  void updateTray(){
   if(!tray)return;
-  wstring text=u.active?L"PokéTrail 2.0.1 · 桌面指针已启用":L"PokéTrail 2.0.1 · 桌面指针已暂停";
-  if(u.hotkeyWorks)text+=L"  "+u.hotkey;
+  wstring text=u.active?L"PokéTrail 2.1.0 · 桌面指针已启用":L"PokéTrail 2.1.0 · 桌面指针已暂停";
+  if(!u.newer.empty())text+=L" · 新版 "+u.newer+L" 可下载";
+  else if(u.hotkeyWorks)text+=L"  "+u.hotkey;
   wcscpy_s(ni.szTip,text.c_str());Shell_NotifyIconW(NIM_MODIFY,&ni);
+ }
+ void checkUpdate(bool manual){
+  if(manual&&!u.newer.empty()){
+   if(INT_PTR(ShellExecuteW(wnd,L"open",L"https://poketrail.pages.dev/#download",nullptr,nullptr,SW_SHOWNORMAL))<=32)
+    u.tell(L"请在浏览器打开 poketrail.pages.dev",5);
+   return;
+  }
+  if(manual){
+   if(!IsWindowVisible(wnd)||IsIconic(wnd))show();
+   manualCheck=true;
+  }
+  if(u.checking)return;
+  u.checking=true;next=0;
+  // The worker owns only its request handles and a copy of the HWND.
+  // No application objects are accessed after the user closes the app.
+  try{
+   std::thread([window=wnd](){
+    int version=releases::fetch();
+    PostMessageW(window,versionMessage,WPARAM(version),0);
+   }).detach();
+  }catch(...){finishUpdate(0);}
+ }
+ void finishUpdate(int version){
+  if(!u.checking)return;
+  u.checking=false;next=0;
+  SetTimer(wnd,updateTimer,version?86400000:10800000,nullptr);
+  if(version>releases::current&&version<=999999999){
+   u.newer=releases::label(version);
+   updateTray();
+   if(manualCheck||announced!=version)u.tell(L"有新版 "+u.newer+L"，点击顶部按钮前往官网下载",6);
+   if(tray&&announced!=version&&!manualCheck){
+    auto hint=ni;hint.uFlags=NIF_INFO;hint.dwInfoFlags=NIIF_INFO|NIIF_NOSOUND;
+    wcscpy_s(hint.szInfoTitle,L"PokéTrail 有新版本");
+    auto text=L"版本 "+u.newer+L" 可用，点击前往官网下载。";
+    wcscpy_s(hint.szInfo,text.c_str());
+    Shell_NotifyIconW(NIM_MODIFY,&hint);
+   }
+   announced=version;
+  }else if(version>0){
+   u.newer.clear();updateTray();
+   if(manualCheck)u.tell(L"已是最新版本  "+releases::label(releases::current),3.5f);
+  }else if(manualCheck)u.tell(L"暂时无法检查更新，请稍后重试",4);
+  manualCheck=false;
  }
  void popup(){
   HMENU menu=CreatePopupMenu();
@@ -111,11 +161,14 @@ class App {
   AppendMenuW(menu,MF_STRING|(u.cfg.keep?MF_CHECKED:0),3,L"保留系统指针");
   u.login=login.enabled();
   AppendMenuW(menu,MF_STRING|(u.login?MF_CHECKED:0),5,L"登录时自动启用");
+  wstring updateText=u.newer.empty()?L"检查更新":L"下载新版 "+u.newer;
+  AppendMenuW(menu,MF_STRING,6,updateText.c_str());
   AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,4,L"退出并还原指针");
   SetMenuDefaultItem(menu,1,FALSE);
   POINT p{};GetCursorPos(&p);SetForegroundWindow(wnd);
   int code=TrackPopupMenu(menu,TPM_RIGHTBUTTON|TPM_RETURNCMD|TPM_NONOTIFY|TPM_BOTTOMALIGN,p.x,p.y,0,wnd,nullptr);
   DestroyMenu(menu);PostMessageW(wnd,WM_NULL,0,0);
+  if(code==6)checkUpdate(true);
   if(code==5)setLogin();if(code==1)show();if(code==2)toggle();if(code==3)u.act(ToggleKeep);if(code>=20&&code<26)u.select(code-20);if(code==4)PostMessageW(wnd,WM_CLOSE,0,0);
  }
  void show(){
@@ -142,7 +195,7 @@ class App {
   if(locks[0].h)return true;
   if(HWND previous=earlierWindow()){
    if(!switchButton||!u.replacing){
-    u.replacing=true;show();u.tell(L"请在面板右下角切换到 2.0.1",3);return false;
+    u.replacing=true;show();u.tell(L"请在面板右下角切换到 2.1.0",3);return false;
    }
    switch(leaveEarlierVersion(previous)){
     case OldExit::Other:u.tell(L"请先退出其他位置的 PokéTrail，再启用新版",5);return false;
@@ -184,7 +237,7 @@ class App {
   if(u.cfg.keep&&resizePin(u.edgeKind())){SetCursor(original.edges[edgeIndex(u.edgeKind())]);return;}
   if(u.onText()&&u.cfg.keep){SetCursor(original.beam);return;}
   HCURSOR c=original.arrow;
-  if(h==SizeBar||h==StrengthBar||u.pressed==SizeBar||u.pressed==StrengthBar)c=original.edges[0];
+  if(h==SizeBar||h==StrengthBar||h==DistanceBar||u.pressed==DistanceBar||u.pressed==SizeBar||u.pressed==StrengthBar)c=original.edges[0];
   else if(h!=TitleBar&&h!=None&&h!=Backdrop&&h!=Stage)c=original.link;
   SetCursor(c?c:LoadCursorW(nullptr,IDC_ARROW));
  }
@@ -200,8 +253,9 @@ class App {
    else u.select(u.cfg.theme);
   }else if(key==VK_LEFT||key==VK_RIGHT||key==VK_UP||key==VK_DOWN){
    int d=(key==VK_LEFT||key==VK_DOWN)?-1:1;
-   if(u.keyboard&&(u.focus==SizeBar||u.focus==StrengthBar)){
+   if(u.keyboard&&(u.focus==SizeBar||u.focus==StrengthBar||u.focus==DistanceBar)){
     if(u.focus==SizeBar)u.cfg.size=clamp(u.cfg.size+d*(shift?8:2),Smallest,Biggest);
+    else if(u.focus==DistanceBar)u.cfg.distance=clamp(u.cfg.distance+d*(shift?4:1),0,MaxDistance);
     else u.cfg.power=clamp(u.cfg.power+d*(shift?10:2),0,100);
     u.change();
    }else{
@@ -247,7 +301,7 @@ class App {
   case WM_CREATE:{
    u.replacing=earlierWindow()!=nullptr;
    u.hotkeyWorks=false;if(!u.replacing)bindKeys();
-   setupTray();taskCreated=RegisterWindowMessageW(L"TaskbarCreated");
+   setupTray();SetTimer(wnd,updateTimer,4800,nullptr);taskCreated=RegisterWindowMessageW(L"TaskbarCreated");
    DWORD corner=2;DwmSetWindowAttribute(wnd,33,&corner,sizeof(corner));
    MARGINS margins{1,1,1,1};DwmExtendFrameIntoClientArea(wnd,&margins);
    return 0;
@@ -318,7 +372,12 @@ class App {
   case WM_KEYDOWN:useKeys(w);next=0;lastInput=seconds();return 0;
   case WM_HOTKEY:if(w==hotID)toggle();return 0;
   case WM_SYSCOMMAND:if((w&0xfff0)==SC_MINIMIZE){minimize();return 0;}break;
+  case WM_TIMER:
+   if(w==updateTimer){KillTimer(wnd,updateTimer);checkUpdate(false);return 0;}
+   break;
+  case versionMessage:finishUpdate(int(w));return 0;
   case trayMessage:
+   if(LOWORD(l)==NIN_BALLOONUSERCLICK&&!u.newer.empty())checkUpdate(true);
    if(LOWORD(l)==WM_LBUTTONUP||LOWORD(l)==NIN_KEYSELECT)show();
    if(LOWORD(l)==WM_CONTEXTMENU)popup();
    return 0;
@@ -347,6 +406,7 @@ class App {
   case WM_ENDSESSION:if(w){desktop.shutdown();write();}return 0;
   case WM_CLOSE:closing=true;DestroyWindow(wnd);return 0;
   case WM_DESTROY:
+   KillTimer(wnd,updateTimer);
    desktop.shutdown();write();if(tray)Shell_NotifyIconW(NIM_DELETE,&ni);
    if(u.hotkeyWorks)UnregisterHotKey(wnd,hotID);
    PostQuitMessage(0);return 0;
@@ -358,6 +418,7 @@ public:
   u.login=login.enabled();
   if(atLogin&&(!u.login||earlierWindow()))return 0;
   u.onLogin=[this](){setLogin();};
+  u.onUpdate=[this](){checkUpdate(true);};
   library.load();localDots.prepare();u.cfg=config.load();
   u.pet.dblTime=clamp(GetDoubleClickTime()*.001f,.2f,.81f);
   u.onSwitch=[this](){toggle(true);};u.onChange=[this](){save();};
@@ -370,7 +431,7 @@ public:
   POINT p={};GetCursorPos(&p);auto monitor=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
   MONITORINFO info{sizeof(info)};GetMonitorInfoW(monitor,&info);auto r=info.rcWork;
   displayHz=monitorHz(monitor);scale=windowScale(monitor);int w=int(round(W*scale)),h=int(round(H*scale));
-  HWND hwnd=CreateWindowExW(WS_EX_APPWINDOW,appClass,L"PokéTrail 2.0.1 · 宝可梦 3D 指针",WS_POPUP|WS_MINIMIZEBOX|WS_SYSMENU,
+  HWND hwnd=CreateWindowExW(WS_EX_APPWINDOW,appClass,L"PokéTrail 2.1.0 · 宝可梦 3D 指针",WS_POPUP|WS_MINIMIZEBOX|WS_SYSMENU,
      (r.left+r.right-w)/2,(r.top+r.bottom-h)/2,w,h,nullptr,nullptr,instance,this);
   if(!hwnd)return 2;
   desktop.configure(u.cfg);desktop.start(hwnd);
@@ -417,7 +478,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,LPWSTR,int){
  }
  bool atLogin=a&&count==2&&!wcscmp(a[1],LoginLink::flag);
  if(a)LocalFree(a);
- Handle one(CreateMutexW(nullptr,TRUE,L"Local\\PokeTrail.Desktop.2.0.1"));
+ Handle one(CreateMutexW(nullptr,TRUE,L"Local\\PokeTrail.Desktop.2.1.0"));
  if(one.h&&GetLastError()==ERROR_ALREADY_EXISTS){
   if(atLogin)return 0;
   HWND old=FindWindowW(appClass,nullptr);

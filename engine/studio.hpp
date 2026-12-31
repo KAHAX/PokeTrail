@@ -4,7 +4,7 @@ namespace trail {
 constexpr float W=720,H=634;
 enum Control{
  None,Backdrop,TitleBar,Stage,Minimize,Close,ThemeMode,
- SizeBar,StrengthBar,ToggleOutline,ToggleEffects,ToggleKeep,ToggleNap,Apply,ShowDizzy,ToggleLogin,
+ SizeBar,StrengthBar,ToggleOutline,ToggleEffects,ToggleKeep,ToggleNap,Apply,ShowDizzy,ToggleLogin,DistanceBar,CheckUpdate,
  First=20,Last=First+5
 };
 struct Palette{
@@ -46,7 +46,9 @@ struct Studio{
  int hover=None,pressed=None,focus=None;
  V mouse{-999,-999};
  wstring hotkey=L"Ctrl + Alt + F10",toast;
- std::function<void()> onSwitch,onChange,onLogin;
+ wstring newer;
+ bool checking=false;
+ std::function<void()> onSwitch,onChange,onLogin,onUpdate;
  std::function<void(int)> ui;
  float toastAge=0,time=0,selectAge=3,arrival=0,liveEase=0,heroTime=0,bounce=0;
  int heroId=-1;
@@ -60,13 +62,15 @@ struct Studio{
  R box(int id)const{
   if(id>=First&&id<=Last)return rect(24.f+114*(id-First),330,102,97);
   switch(id){
+  case CheckUpdate:return rect(newer.empty()?336.f:282.f,12,newer.empty()?91.f:145.f,32);
   case ShowDizzy:return rect(438,11,116,34);
   case ThemeMode:return rect(566,10,38,36);
   case Minimize:return rect(616,9,38,37);
   case Close:return rect(660,9,38,37);
   case Stage:return rect(24,56,672,258);
-  case SizeBar:return rect(24,469,316,31);
-  case StrengthBar:return rect(380,469,316,31);
+  case SizeBar:return rect(24,469,204,31);
+  case StrengthBar:return rect(258,469,204,31);
+  case DistanceBar:return rect(492,469,204,31);
   case ToggleOutline:return rect(24,507,115,40);
   case ToggleEffects:return rect(151,507,115,40);
   case ToggleNap:return rect(277,507,115,40);
@@ -79,7 +83,7 @@ struct Studio{
  }
  int which(V p)const{
   if(!contains(box(Backdrop),p))return None;
-  for(int i:{Close,Minimize,ThemeMode,ShowDizzy,TitleBar,Stage,SizeBar,StrengthBar,ToggleOutline,ToggleEffects,ToggleKeep,ToggleNap,ToggleLogin,Apply})
+  for(int i:{Close,Minimize,ThemeMode,ShowDizzy,CheckUpdate,TitleBar,Stage,SizeBar,StrengthBar,DistanceBar,ToggleOutline,ToggleEffects,ToggleKeep,ToggleNap,ToggleLogin,Apply})
    if(contains(box(i),p))return i;
   for(int i=First;i<=Last;i++)if(contains(box(i),p))return i;
   return Backdrop;
@@ -89,12 +93,12 @@ struct Studio{
  // no connection to Desktop, the system cursor or the user's preferences.
  bool playing=false;
  float demoTime=0,away=0;
- static constexpr float demoLength=4.62f;
+ static constexpr float demoLength=7.22f;
  static V demoPoint(float t,V mid,float size){
   // The marker starts and ends near the pet's left paw. Ease the wrist
-  // into two quick turns and leave enough time to see it stand up.
-  float u=(t-.22f)/1.17f;
-  float theta=pi-2*tau*Pursuit::walkTime(clamp(u,0.f,1.f));
+  // into five continuous turns and leave enough time to see it stand up.
+  float u=sat((t-.22f)/2.42f);
+  float theta=pi-5*tau*(u-.056f*sin(tau*u));
   V v=dir(theta);v.y*=.89f;
   return mid+v*(size*.566f);
  }
@@ -141,11 +145,11 @@ struct Studio{
  void tell(wstring s,float duration=2.35f){toast=move(s);toastAge=duration;}
  void change(){if(onChange)onChange();}
  void dragValue(){
-  if(pressed!=SizeBar&&pressed!=StrengthBar)return;
+  if(pressed!=SizeBar&&pressed!=StrengthBar&&pressed!=DistanceBar)return;
   auto r=box(pressed);
   float v=sat((mouse.x-r.left-7)/(width(r)-14));
-  int& val=pressed==SizeBar?cfg.size:cfg.power;
-  int goal=int(round(pressed==SizeBar?mix(float(Smallest),float(Biggest),v):100*v));
+  int& val=pressed==SizeBar?cfg.size:pressed==DistanceBar?cfg.distance:cfg.power;
+  int goal=int(round(pressed==SizeBar?mix(float(Smallest),float(Biggest),v):(pressed==DistanceBar?MaxDistance:100)*v));
   if(val!=goal){val=goal;change();}
  }
  void select(int i){
@@ -159,6 +163,7 @@ struct Studio{
  void act(int id){
   if(id>=First&&id<=Last){select(id-First);return;}
   switch(id){
+  case CheckUpdate:if(onUpdate)onUpdate();return;
   case ShowDizzy:if(pressed!=Stage)demo(true);return;
   case Minimize:case Close:if(ui)ui(id);return;
   case ToggleLogin:if(onLogin)onLogin();return;
@@ -175,7 +180,7 @@ struct Studio{
  void point(V p){
   mouse=p;hover=which(p);
   if(resizing()&&leftHeld)sizeSample(p);
-  if(pressed==SizeBar||pressed==StrengthBar)dragValue();
+  if(pressed==SizeBar||pressed==StrengthBar||pressed==DistanceBar)dragValue();
  }
  void press(V p,int b,bool dbl){
   keyboard=false;point(p);
@@ -200,7 +205,7 @@ struct Studio{
    return;
   }
   if(b==1){
-   pressed=None;if(hover==old&&old!=None&&old!=SizeBar&&old!=StrengthBar)act(old);
+   pressed=None;if(hover==old&&old!=None&&old!=SizeBar&&old!=StrengthBar&&old!=DistanceBar)act(old);
   }
  }
  void wheel(float v){
@@ -209,9 +214,10 @@ struct Studio{
    if(!previous){pet.cfg=cfg;pet.screen=box(Stage);pet.reset(mouse);previous=true;}
    pet.event(Event::Wheel,v);
   }else if(hover>=First&&hover<=Last)select((cfg.theme+(v>0?-1:1)+Count)%Count);
-  else if(hover==SizeBar||hover==StrengthBar){
+  else if(hover==SizeBar||hover==StrengthBar||hover==DistanceBar){
    int changeBy=v>0?2:-2;
    if(hover==SizeBar)cfg.size=clamp(cfg.size+changeBy,Smallest,Biggest);
+   else if(hover==DistanceBar)cfg.distance=clamp(cfg.distance+changeBy,0,MaxDistance);
    else cfg.power=clamp(cfg.power+changeBy,0,100);
    change();
   }
@@ -221,7 +227,7 @@ struct Studio{
   point({-999,-999});previous=false;
  }
  void keyboardStep(bool reverse){
-  const int list[]={First,First+1,First+2,First+3,First+4,Last,SizeBar,StrengthBar,ToggleOutline,ToggleEffects,ToggleNap,ToggleKeep,ToggleLogin,Apply,ShowDizzy,ThemeMode,Minimize,Close};
+  const int list[]={First,First+1,First+2,First+3,First+4,Last,SizeBar,StrengthBar,DistanceBar,ToggleOutline,ToggleEffects,ToggleNap,ToggleKeep,ToggleLogin,Apply,ShowDizzy,CheckUpdate,ThemeMode,Minimize,Close};
   int n=int(std::size(list)),idx=0;
   if(keyboard){
    for(int i=0;i<n;++i)if(list[i]==focus)idx=i;
@@ -243,7 +249,7 @@ struct Studio{
     pet.cfg.night=cfg.night;pet.cfg.outline=cfg.outline;pet.cfg.effects=cfg.effects;
     V target=demoPoint(demoTime,{360,197},float(pet.cfg.size));
     pet.advance(target,dt);
-    shownState=pet.dizzy.active()?state():demoTime<1.46f?L"快速绕圈":L"回过神";
+    shownState=pet.dizzy.active()?state():demoTime<2.68f?L"快速绕圈":L"回过神";
    }
   }
   bool testing=live();
@@ -277,7 +283,14 @@ struct Studio{
  void title(Paint& g,const Palette& c){
   ball(g,{37,28},12.6f,c.ink,0xff5347,cfg.night?0x383c44:White);
   g.text(L"PokéTrail",{60,27.5f},19.3f,c.ink,1,Paint::Roman);
-  g.text(L"2.0.1",{151,29.1f},12,c.muted,1,Paint::Number);
+  g.text(L"2.1.0",{151,29.1f},12,c.muted,1,Paint::Number);
+  {
+   R r=box(CheckUpdate);V b=middle(r);bool hot=hover==CheckUpdate;
+   if(hot||!newer.empty())g.fill(r,hot?c.track:c.cell,1,16);
+   if(!newer.empty())g.dot({r.left+14,b.y},3.5f,0x2bb778);
+   wstring label=newer.empty()?(checking?L"检查中…":L"检查更新"):L"下载新版 "+newer;
+   g.text(label,{b.x+(newer.empty()?0.f:4.f),b.y},12.4f,hot||!newer.empty()?c.ink:c.gray,1,Paint::Medium,.5f);
+  }
   {
    R r=box(ShowDizzy);V b=middle(r);
    bool hot=hover==ShowDizzy;
@@ -340,7 +353,7 @@ struct Studio{
   g.text(t.cn,{titleX-1,150},38.f,ink,1,Paint::Title);
   g.text(t.en,{titleX,192},22.f,ink,.73f,Paint::Number);
   arrowGlyph(g,{titleX+8,266},ink,.97f);
-  g.text(hover==ShowDizzy?L"松开按键，朝同一方向快画两圈":L"移入这里，试试跟随",{titleX+26,265.4f},13.6f,ink,.84f,Paint::Medium);
+  g.text(hover==ShowDizzy?L"松开按键，朝同一方向快画五圈":L"移入这里，试试跟随",{titleX+26,265.4f},13.6f,ink,.84f,Paint::Medium);
   const float heights[]={198,187,201,199,196,215};
   const float heroX[]={471,488,498,487,489,500};
   const float angle[]={31,31,30,39,19,52};
@@ -382,7 +395,7 @@ struct Studio{
  }
  wstring state()const{
   if(pet.wheel.active())return cfg.theme==Turtle?L"缩壳":cfg.theme==Karp?L"翻身":L"滚动";
-  if(pet.dizzy.active())return pet.dizzy.age>1.54f?L"回过神":pet.dizzy.age<.09f?L"原地打转":L"转晕了";
+  if(pet.dizzy.active())return pet.dizzy.age>1.54f?L"回过神":pet.dizzy.age<-Dizzy::stagger?L"原地打转":pet.dizzy.age<.1f?L"摇摇晃晃":L"转晕了";
   if(resizePin(edgeKind()))return L"调整大小";
   if(onText())return L"文本选择";
   if(pet.nap>0)return L"打盹";
@@ -424,9 +437,9 @@ struct Studio{
    g.dot({50,82},4,c.accent);g.circle({50,82},4.6f,c.deep,.66f,1);
    g.text(wstring(cfg.colors().cn)+L"   /   "+shownState,{63,82},13,c.deep,1,Paint::Medium);
    if(playing){
-    g.text(L"松开鼠标按键，绕着伙伴朝同一方向快速画两圈",{360,288},13.4f,c.deep,.94f,Paint::Medium,.5f);
+    g.text(L"松开鼠标按键，绕着伙伴朝同一方向快速画五圈",{360,288},13.4f,c.deep,.94f,Paint::Medium,.5f);
    }else{
-    g.text(L"单击    双击    长按拖动    右键    滚轮    晃动    快绕两圈",{48,289},12.5f,c.deep,.83f,Paint::Medium);
+    g.text(L"单击    双击    长按拖动    右键    滚轮    晃动    快绕五圈",{48,289},12.5f,c.deep,.83f,Paint::Medium);
     R r=sample;float u=pet.letter.u;
     float y=middle(r).y;
     g.fill(r,c.bg,.59f,9.f);
@@ -517,6 +530,7 @@ struct Studio{
   g.clear(c.bg,1);title(g,c);preview(g,c);gallery(g,c);
   slider(g,SizeBar,L"伙伴大小",std::to_wstring(cfg.size)+L" px",float(cfg.size-Smallest)/(Biggest-Smallest),c);
   slider(g,StrengthBar,L"跟随速度",std::to_wstring(cfg.power)+L"%",cfg.strength(),c);
+  slider(g,DistanceBar,L"指针间距",L"+"+std::to_wstring(cfg.distance)+L" px",float(cfg.distance)/MaxDistance,c);
   toggle(g,ToggleOutline,0,L"白色描边",c);toggle(g,ToggleEffects,1,L"互动特效",c);
   toggle(g,ToggleNap,2,L"自动打盹",c);toggle(g,ToggleKeep,3,L"保留系统指针",c);
   toggle(g,ToggleLogin,4,L"登录时自动启用",c);

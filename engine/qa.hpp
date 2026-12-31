@@ -33,23 +33,23 @@ inline void cursorQA(){
    await([&](){return probe::frame-f>=3;},"animated desktop");
    probe::hit=0;
   }
-  int height=probe::beamHeight,count=probe::beamChanges;
-  require(height>4,"missing native text shape");
-  probe::textArea=true;
-  await([&](){return probe::beamHeight>height*1.55f;},"I-beam never extended");
-  int mid=probe::beamChanges;
+  int count=probe::beamChanges,arrows=probe::nset,marks=probe::inkChanges;
+  require(probe::beamHeight>=2,"missing native text centre");
+  probe::watchInk=true;probe::textArea=true;
+  await([&](){return probe::markExtent>=15;},"I-beam never extended");
+  require(probe::inkCenter==s.colors().accent,"beam lost its centre colour");
+  int mid=probe::inkChanges;
   probe::textArea=false;
-  await([&](){return probe::beamHeight==height&&probe::beamChanges>mid+2;},"dot never came back");
-  require(probe::beamChanges>=count+5,"text cursor skipped the transition");
-  await([&](){return probe::beamChanges>=mid+4;},"shortened text release");
+  await([&](){return !probe::markExtent&&probe::inkChanges>mid+1;},"dot never came back");
+  require(probe::inkChanges>=marks+5,"text cursor skipped the transition");
+  require(probe::beamChanges==count&&probe::nset==arrows,"morph rewrote a system role");
+  probe::watchInk=false;
   d.enable(false);
   await([&](){return probe::restore>nr&&probe::activeRGB==base&&!probe::beamHeight;},"restoration");
  }
  // A partial native swap must restore all eight system cursor roles.
  int restored=probe::beamRestores;
- d.enable(true);
- await([&](){return probe::beamHeight>4;},"mock acquisition on fault test");
- probe::rejectShape=true;probe::textArea=true;
+ probe::rejectShape=true;d.enable(true);
  await([&](){return probe::beamRestores>restored&&!probe::beamHeight&&probe::activeRGB==base;},"incomplete lease did not roll back");
  probe::textArea=false;d.enable(false);
  s.keep=true;d.configure(s);
@@ -108,12 +108,12 @@ inline void windowQA(){
   hit(ToggleOutline);hit(ToggleEffects);hit(ToggleKeep);hit(ToggleNap);
   require(!u.cfg.outline&&!u.cfg.effects&&u.cfg.keep&&!u.cfg.nap,"switches");
   hit(Apply);require(switched==1,"apply");
-  for(int key:{SizeBar,StrengthBar}){
+  for(int key:{SizeBar,StrengthBar,DistanceBar}){
    R r=u.box(key);
    u.press(middle(r),1,false);u.point({r.right-2,r.top+4});
-   require((key==SizeBar?u.cfg.size:u.cfg.power)==(key==SizeBar?Biggest:100),"drag maximum");
+   require((key==SizeBar?u.cfg.size:key==DistanceBar?u.cfg.distance:u.cfg.power)==(key==SizeBar?Biggest:key==DistanceBar?MaxDistance:100),"drag maximum");
    u.release({r.left+1,r.top+3},1);
-   require((key==SizeBar?u.cfg.size:u.cfg.power)==(key==SizeBar?Smallest:0),"drag minimum");
+   require((key==SizeBar?u.cfg.size:key==DistanceBar?u.cfg.distance:u.cfg.power)==(key==SizeBar?Smallest:0),"drag minimum");
   }
   require(changed>12,"control callbacks");
   std::sort(samples.begin(),samples.end());std::sort(avatars.begin(),avatars.end());

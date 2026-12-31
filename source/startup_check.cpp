@@ -10,7 +10,7 @@ static BOOL CALLBACK owned(HWND h,LPARAM data){
  auto& app=*reinterpret_cast<Own*>(data);
  DWORD pid=0;GetWindowThreadProcessId(h,&pid);if(pid!=app.pid)return TRUE;
  wchar_t name[128]{};GetClassNameW(h,name,128);
- if(!wcscmp(name,L"PokeTrail.Desktop.2.0.1")){app.h=h;return FALSE;}
+ if(!wcscmp(name,L"PokeTrail.Desktop.2.1.0")){app.h=h;return FALSE;}
  return TRUE;
 }
 int wmain(int argc,wchar_t** argv){
@@ -41,8 +41,8 @@ int wmain(int argc,wchar_t** argv){
    if(!SendMessageTimeoutW(app.h,WM_NCHITTEST,0,MAKELPARAM(pt.x,pt.y),SMTO_ABORTIFHUNG,2500,&reply))return -1;
    return int(reply);
   };
-  bool accessible=hit(496,28)==HTCLIENT&&hit(252,27)==HTCAPTION&&hit(360,180)==HTCLIENT;
-  printf("Title bar drag area and replay button hit test %s\n",accessible?"PASS":"FAIL");
+  bool accessible=hit(496,28)==HTCLIENT&&hit(380,28)==HTCLIENT&&hit(252,27)==HTCAPTION&&hit(360,180)==HTCLIENT;
+  printf("Title bar drag area, update and replay buttons hit test %s\n",accessible?"PASS":"FAIL");
   if(responsive&&accessible&&r.right>200&&r.bottom>200)code=0;
   PostMessageW(app.h,WM_CLOSE,0,0);
  }else printf("No matching application window\n");

@@ -9,19 +9,65 @@ namespace trail {
 struct Winding {
  struct Point {V p;float dt=0,yaw=0;};
  struct Arc {V center;float radius=0,laps=0,yaw=0,age=0;};
- static constexpr float horizon=1.22f,threshold=1.455f;
- static constexpr int capacity=128;
+ // The local fit follows a drifting wrist. Count turns separately so a
+ // long gesture never requires retaining or repeatedly fitting five laps.
+ static constexpr float horizon=1.12f,threshold=5.f;
+ static constexpr int capacity=168;
  array<Point,capacity> points{};
  int next=0,count=0;
  float quiet=0,elapsed=0,turn=0;
  Arc arc;
- void clear(){next=count=0;quiet=elapsed=turn=0;arc={};}
+ V firstRay{},firstCenter{};
+ float completed=0,runTime=0,backtrack=0,missing=0;
+ V previousRay{};
+ void forget(){completed=runTime=backtrack=missing=0;previousRay={};}
+ void clear(){next=count=0;quiet=elapsed=turn=0;arc={};forget();}
+ void seed(V p){points[0]={p,0,0};count=next=1;}
+ bool track(float dt){
+  // Accumulate the phase of successive *rays*, not the lengths of
+  // overlapping fits. A centre drifting under the hand cannot add turns.
+  if(abs(arc.laps)<(completed==0?.94f:.72f)||abs(arc.laps)<arc.age*.94f){
+   if(completed!=0&&(missing+=dt)>.135f)forget();
+   return false;
+  }
+  V ray=back(0).p-arc.center;
+  if(completed==0){
+   firstCenter=arc.center;
+   completed=round(arc.laps)+atan2(ray.perp().dot(firstRay),ray.dot(firstRay))/tau;
+   runTime=arc.age;
+  }else{
+   // A local fit can momentarily span two laps when an ellipse is
+   // shallow. Keep the phase reference near the most recent revolution
+   // instead of letting that extra half-turn displace its centre.
+   float period=runTime/abs(completed);
+   V lo=back(0).p,hi=lo;float span=0;
+   for(int j=1;j<count&&span+.5f*back(j-1).dt<period*.936f;j++){
+    span+=back(j-1).dt;V p=back(j).p;
+    lo.x=min(lo.x,p.x);lo.y=min(lo.y,p.y);hi.x=max(hi.x,p.x);hi.y=max(hi.y,p.y);
+   }
+   V middle=(lo+hi)*.5f;
+   float drift=(middle-firstCenter).len()/max(1.f,arc.radius);
+   ray=back(0).p-mix(firstCenter,middle,smooth(.16f,.38f,drift));
+   float delta=atan2(ray.perp().dot(previousRay),ray.dot(previousRay))/tau;
+   float direction=signf(completed);
+   if(arc.laps*direction<0||abs(delta)>.48f){forget();return false;}
+   backtrack=max(0.f,backtrack-delta*direction);
+   if(backtrack>.135f){clear();return false;}
+   completed+=delta;runTime+=dt+missing;
+  }
+  previousRay=ray;missing=0;
+  // Permit variations in speed within a lap, but not a succession of
+  // unrelated slow arcs. The epsilon covers sub-pixel sampling noise.
+  if(runTime>.86f*abs(completed)+.115f){forget();return false;}
+  return abs(completed)>=threshold-.0002f;
+ }
  const Point& back(int n)const{return points[(next-1-n+capacity)%capacity];}
  bool add(V p,float dt,float motion,float speed,float size){
   quiet=motion>.0001f?0:quiet+dt;
   if(quiet>.163f||motion>max(360.f,5.f*size)){clear();return false;}
   elapsed+=dt;turn+=speed*dt;
-  if(elapsed<.010f||motion<=.0001f)return false;
+  if(motion<=.0001f)return false;
+  if(count&&elapsed<.008f&&abs(completed)<4.7f)return false;
   points[next]={p,elapsed,turn};
   count=min(count+1,capacity);next=(next+1)%capacity;
   elapsed=turn=0;arc={};
@@ -36,7 +82,7 @@ struct Winding {
    if(age>horizon)break;
    lo.x=min(lo.x,a.x);lo.y=min(lo.y,a.y);hi.x=max(hi.x,a.x);hi.y=max(hi.y,a.y);
    length+=(a-b.p).len();
-   if(n<8||age<check)continue;
+   if(n<5||(age<check&&n!=count-1))continue;
    V axes=(hi-lo)*.5f,center=lo+axes;
    float large=max(axes.x,axes.y),small=min(axes.x,axes.y);
    if(large>limit)break;
@@ -48,7 +94,7 @@ struct Winding {
    int innerCount=0;float inside=2;
    // A stroke through the centre can create half a turn in a single
    // report. Limit its angular contribution relative to this window.
-   float maxRate=3.7f*tau*threshold/age;
+   float maxRate=4.6f*tau/age;
    for(int j=n;j>=0;j--){
     V offset=back(j).p-center;
     V ray{offset.x/axes.x,offset.y/axes.y};
@@ -65,10 +111,10 @@ struct Winding {
    }
    float laps=abs(angle)/tau;
    if(laps<.70f||laps<=abs(arc.laps)||inside<.026f||innerCount>n/10||abs(angle)<.81f*travel||abs(area)<.48f*abs(angle))continue;
-   arc={center,sqrt(radius),angle/tau,yaw,age};
-   if(laps>=threshold)return true;
+   arc={center,sqrt(radius),angle/tau,yaw,age};firstRay=a-center;
+   if(laps>=(completed==0?1.01f:.918f))break;
   }
-  return false;
+  return track(back(0).dt);
  }
 };
 // Estimate the short-lived support point for a very fast, sustained turn.
@@ -152,6 +198,18 @@ struct Dizzy {
  V spot,center,guide;
  float age=10,side=1,exit=1,heading=0,down=0,lock=0,hold=0,lights=0;
  float leadTime=0,carry=0,support=0,radius=0;
+ float startAngle=0,startRate=0,coast=0,travel=0;
+ static constexpr float stagger=.82f;
+ // A monotone Hermite arc matches the entry velocity, winds in the
+ // original direction through 1–2 extra turns and ends at zero velocity.
+ void coastHeading(Heading& yaw)const{
+  if(!active()||exit>0||interrupted||age>=0)return;
+  float t=sat((age+leadTime)/coast),u=1-t;
+  float angle=travel*t*t*(3-2*t)+startRate*coast*t*u*u;
+  yaw.a=wrap(startAngle+side*angle);
+  yaw.v=side*u*(6*travel*t/coast+startRate*(1-3*t));
+  yaw.filtered=0;
+ }
  vector<Vec> contactPoints;
  Damped contactY;
  bool hasContact=false;
@@ -164,14 +222,23 @@ struct Dizzy {
   search.sample(dot,p.feet,size,dt,busy||p.stillAge>.037f);
   if(!active()){
    if(age<duration+.78f||busy)turns.clear();
-   else if(turns.add(dot,dt,diff.len(),p.yaw.v,size)){
-    const auto& a=turns.arc;
-    side=signf(a.laps);heading=-side*.19f;
-    // Even if the marker laps the pet, let the body finish the turn
-    // under its own momentum before losing balance.
-    leadTime=clamp((tau*1.29f-side*a.yaw)/17.38f,.151f,.445f);
-    age=-leadTime;exit=0;interrupted=false;
-    spot=a.center;radius=a.radius;turns.clear();hasContact=false;
+   else{
+    if(!turns.count&&diff.len2()>.0001f&&diff.len()<.85f*size)turns.seed(dot-diff);
+    if(turns.add(dot,dt,diff.len(),p.yaw.v,size)){
+     const auto& a=turns.arc;
+     side=signf(a.laps);heading=-side*.19f;
+     // Even if the marker laps the pet, let the body finish the turn
+     // under its own momentum before losing balance.
+     startAngle=p.yaw.a;
+     startRate=clamp(side*p.yaw.v,0.f,27.f);
+     travel=wrap((heading-startAngle)*side);
+     travel+=travel<0?2*tau:tau;
+     coast=clamp(1.48f*travel/(.53f*startRate+8.5f),.63f,1.23f);
+     startRate=min(startRate,2.65f*travel/coast);
+     leadTime=coast+stagger;
+     age=dt-leadTime;exit=0;interrupted=false;
+     spot=a.center;radius=a.radius;turns.clear();hasContact=false;
+    }
    }
   }
   // Start shifting the weight towards the support point only after
@@ -196,13 +263,13 @@ struct Dizzy {
   support=local+weight;center=mix(search.center,guide,weight/max(.00001f,support));
   if(!active()){down=hold=lock=lights=carry=0;return;}
   float fade=1-ease(exit);
-  carry=side*fade*smooth(.0f,.068f,leadTime)*smooth(-leadTime,.057f-leadTime,age)*(1-smooth(-.027f,.051f,age));
+  carry=side*fade*smooth(-leadTime,.068f-leadTime,age)*(1-smooth(-stagger-.21f,-stagger,age));
   float fall=smooth(.158f,.486f,age);
   float up=smooth(1.53f,1.998f,age);
   hold=fade*smooth(0,.187f,age)*(1-smooth(1.533f,2.072f,age));
   down=fade*fall*(1-up);
-  lock=fade*smooth(.024f,.19f,age)*(1-smooth(1.539f,1.97f,age));
-  lights=fade*smooth(.116f,.355f,age)*(1-smooth(1.465f,1.81f,age));
+  lock=fade*smooth(-stagger-.19f,-stagger,age)*(1-smooth(1.539f,1.97f,age));
+  lights=fade*smooth(-stagger+.14f,-stagger+.39f,age)*(1-smooth(1.465f,1.81f,age));
  }
  void pose(const Rig& m,Pose& q,int id)const{
   if(!active()||hold<.00001f)return;
@@ -235,8 +302,23 @@ struct Dizzy {
   m.sample(q,281,.35f,down,2);
  }
  void apply(View& v,V& anchor,float size,int id,const Pose& q,float dt){
-  if(!active()||hold<.00001f)return;
+  if(!active())return;
   float h=hold,fade=1-ease(exit);
+  // Feet try to catch the weight first. The head and ears lag the
+  // torso, then follow it down as the knees give way.
+  float phase=(age+stagger)*11.9f;
+  float sway=side*fade*smooth(-stagger-.12f,-stagger+.13f,age)*(1-smooth(.01f,.215f,age));
+  float lean=sway*sin(phase);
+  anchor+=V{.086f*lean,.026f*abs(sway)*sq(sin(phase))}*size;
+  v.roll+=.226f*lean;
+  v.yaw+=.19f*sway*sin(phase-.56f);
+  v.pitch+=.071f*abs(sway)*sin(phase*2-.2f);
+  v.detail.headRoll+=.162f*sway*sin(phase-.84f);
+  v.detail.headPitch+=.096f*abs(sway)*sin(phase*2-.78f);
+  v.detail.earTilt+=.143f*sway*sin(phase-1.24f);
+  v.detail.paw+=.46f*sway*sin(phase+.62f);
+  v.tailYaw+=.25f*sway*sin(phase-1.1f);
+  if(h<.00001f)return;
   float load=at(age,.157f,.071f)*h;
   float toss=smooth(.16f,.494f,age);
   float fall=toss*(.44f+.56f*toss)*fade;

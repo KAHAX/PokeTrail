@@ -98,16 +98,16 @@ struct Pursuit {
   return -(themes[id].standYaw+(id==Karp?6.f:id==Mew?-6.f:0))*rad*side.x;
  }
  V offset()const{return shift;}
- void reset(int id,V side,V p,float size){
+ void reset(int id,V side,V p,float size,float space=0){
   restYaw=yaw.a=idleFacing(id,side);
-  shift=home(id,side);
+  shift=home(id,side);shift.x+=side.x*space/size;
   restSide.x=side.y>0?.485f+rise(id)+.086f:0.f;
   guide=feet=p+V{shift.x,restSide.x}*size;
  }
  // Integrate in physical seconds. No pattern recognition, saved mouse
  // paths or separate arc/straight modes. The character has a world-space
  // footing. The pointer can move within reach without moving that footing.
- void update(int id,V side,V p,V dp,float size,float dt,float tightness,bool drag,float sleepy=0,float faceRest=0,V center={},float searching=0,float carryTurn=0){
+ void update(int id,V side,V p,V dp,float size,float dt,float tightness,bool drag,float sleepy=0,float faceRest=0,V center={},float searching=0,float carryTurn=0,float space=0){
   const V initial=feet;
   int parts=max(1,int(ceil(dt*240.f)));
   const float h=dt/parts;
@@ -119,7 +119,10 @@ struct Pursuit {
   }
   if(drag)movingHome=false;
   restYaw=idleFacing(id,side);
-  V rest=home(id,side);
+  // Apply spacing to the support point, never to the live hotspot.
+  // The same reach is used for a moving stroke and the final side-step.
+  const float extra=space/size;
+  V rest=home(id,side);rest.x+=side.x*extra;
   float relative=distance/(size*dt);
   V motion=dp/dt;
   if(relative>42)motion*=42/relative;
@@ -172,7 +175,7 @@ struct Pursuit {
    float effort=smooth(.16f,.76f,activity)*(1-smooth(1.22f,2.83f,activity));
    float ahead=smooth(.83f,.975f,evidence.unit().dot(moveVelocity.unit()));
    tug.to(traction*effort*ahead*focus*smooth(.104f,.26f,span),20.f,.98f,h);
-   float range=.50f-.268f*sat(tug.x)*(1-.89f*vertical);
+   float range=.50f+extra-.268f*sat(tug.x)*(1-.89f*vertical);
    if(searching>.001f&&!movingHome){
     range+=searching*max(0.f,(mouse-center).len()/size+.14f-range);
     guide+=(center-guide)*(1-exp(-h*searching*23.6f));
@@ -182,7 +185,7 @@ struct Pursuit {
    float carry=.54f*focus*smooth(.07f,.34f,activity);
    guide+=pull*(min(1.f,.365f/max(.01f,norm))*carry*h);
    // Keep the parking pose stable even when resting above an edge.
-   range+=softReturn*max(.0f,(destination-mouse).len()/size-.482f);
+   range+=softReturn*max(.0f,(destination-mouse).len()/size-extra-.482f);
    if(gap>range*size){
     float excess=gap-range*size;
     float softness=1-exp(-h*(24+155*smooth(0,.248f,excess/size)));
@@ -195,7 +198,7 @@ struct Pursuit {
     // Let momentum close the last few pixels, leaving the character on
     // its incoming side. Micro corrections settle through a weak spring.
     float close=smooth(.036f,.178f,stillAge)*observe*(1-smooth(.19f,.31f,stillAge));
-    float margin=mix(.391f,.493f,vertical);
+    float margin=mix(.391f,.493f,vertical)+extra;
     if(norm>margin)guide+=pull*((norm-margin)/norm*(1-exp(-h*close*12.f)));
     guide+=(destination-guide)*(1-exp(-h*17.5f*softReturn*(1-observe)));
    }

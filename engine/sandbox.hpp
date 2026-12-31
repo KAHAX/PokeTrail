@@ -9,6 +9,9 @@ inline std::atomic<uint32_t> activeRGB{0};
 inline std::atomic<LONG> mouseX{480},mouseY{350};
 inline std::atomic<int> hit{0},beamHeight{0},beamChanges{0},beamRestores{0};
 inline std::atomic<bool> textArea{false},rejectShape{false};
+inline std::atomic<int> markExtent{0},inkChanges{0};
+inline std::atomic<uint32_t> inkCenter{0};
+inline std::atomic<bool> watchInk{false},suppressed{false};
 inline std::atomic<int> sized{-1},misses{0},rejectEdge{-1};
 inline std::atomic<uint32_t> edgeColor[5]{};
 inline std::atomic<int> resizes[5]{},edgeRestores[5]{},edgeExtent[5]{};
@@ -161,6 +164,7 @@ inline void (*overlayFrame)(POINT,HDC,int,int)=nullptr;
 inline BOOL location(POINT* p){*p=POINT{mouseX,mouseY};return TRUE;}
 inline BOOL info(CURSORINFO* ci){
  int edge=sized;
+ if(suppressed){ci->flags=CURSOR_SUPPRESSED;ci->hCursor=nullptr;return TRUE;}
  if(misses>0){misses--;ci->flags=0;ci->hCursor=nullptr;ci->ptScreenPos={mouseX,mouseY};return TRUE;}
  ci->flags=CURSOR_SHOWING;ci->hCursor=privateCursor(nullptr,edge>=0?edgeIds[edge]:textArea?IDC_IBEAM:IDC_ARROW);ci->ptScreenPos=syntheticMouse?syntheticMouse():POINT{mouseX,mouseY};return TRUE;
 }
@@ -169,6 +173,30 @@ inline BOOL raw(PCRAWINPUTDEVICE,UINT,UINT){return TRUE;}
 inline BOOL show(HWND,HWND,int,int,int,int,UINT){return TRUE;}
 inline BOOL present(HWND h,HDC,POINT* where,SIZE* s,HDC source,POINT*,COLORREF,BLENDFUNCTION*,DWORD){
  if(IsWindowVisible(h)||s->cx<4||s->cy<4||s->cx>4096||s->cy>4096)return FALSE;
+ // Read the actual composed overlay at the physical hotspot. Measure
+ // the new colour contour independently of the native fallback handle.
+ if(watchInk){
+  BITMAP b{};
+  require(GetObjectW(GetCurrentObject(source,OBJ_BITMAP),sizeof(b),&b)&&b.bmBits,"missing cursor DIB");
+  auto pixel=[&](int x,int y){
+   x+=mouseX-where->x;y+=mouseY-where->y;
+   if(x<0||y<0||x>=s->cx||y>=s->cy)return C(0);
+   return static_cast<const C*>(b.bmBits)[y*s->cx+x];
+  };
+  C center=pixel(0,0);
+  int extent=0;
+  if((center>>24)>228&&(center&0xffffff)==activeRGB){
+   int i=sized;
+   for(int d=-64;d<=64;d++){
+    int x=i<0||i==1?0:d;
+    int y=i==0||i==4?0:i==3?-d:d;
+    C c=pixel(x,y);
+    if((c>>24)>200&&(c&0xffffff)==activeRGB)extent=max(extent,2*abs(d)+1);
+   }
+  }
+  inkCenter=center&0xffffff;
+  if(markExtent.exchange(extent)!=extent)inkChanges++;
+ }
  if(overlayFrame)overlayFrame(*where,source,s->cx,s->cy);
  frame++;return TRUE;
 }

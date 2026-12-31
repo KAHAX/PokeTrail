@@ -1,4 +1,5 @@
 #import "draw.h"
+#include "../engine/version.hpp"
 using namespace trail;
 using namespace pt;
 
@@ -113,9 +114,12 @@ using namespace pt;
  NSWindow *layer,*panel;
  TrailView* overlay;
  Cover* portraitView;
- NSTextField *sizeText,*speedText,*detail;
- NSButton *pets[6],*checks[5],*use;
- NSMenuItem *names[6],*enableItem,*loginItem;
+ NSTextField *sizeText,*speedText,*distanceText,*detail;
+ NSButton *pets[6],*checks[5],*use,*updateButton;
+ NSMenuItem *names[6],*enableItem,*loginItem,*updateItem;
+ NSTimer* updateTimer;
+ BOOL checking,manualCheck,hasSymbol;
+ NSString* newer;
  NSStatusItem* status;
  PinSampler* sampler;
  NSTimer* timer;
@@ -137,6 +141,9 @@ using namespace pt;
 -(void)end;
 -(void)show:(id)sender;
 -(void)react:(NSEvent*)event;
+-(void)versionReceived:(NSData*)data;
+-(void)checkVersion:(id)sender;
+-(void)manualUpdate:(id)sender;
 @end
 
 static NSMenuItem* menuRow(NSMenu* menu,NSString* title,id host,SEL action,NSInteger tag=0){
@@ -148,10 +155,55 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [base addSubview:text];return text;
 }
 @implementation TrailApp
+-(void)scheduleVersionCheck:(double)delay{
+ [updateTimer invalidate];
+ updateTimer=[NSTimer timerWithTimeInterval:delay target:self selector:@selector(checkVersion:) userInfo:nil repeats:NO];
+ [[NSRunLoop mainRunLoop]addTimer:updateTimer forMode:NSRunLoopCommonModes];
+}
+-(void)manualUpdate:(id)sender{
+ if(newer){
+  if(![[NSWorkspace sharedWorkspace]openURL:[NSURL URLWithString:@"https://poketrail.pages.dev/#download"]])
+   notify(@"无法打开下载页",@"请在浏览器打开 poketrail.pages.dev");
+  return;
+ }
+ manualCheck=YES;[self checkVersion:nil];
+}
+-(void)checkVersion:(id)sender{
+ if(closing||checking)return;
+ checking=YES;
+ [updateItem setTitle:@"检查中…"];[updateButton setTitle:@"检查中…"];
+ NSURL* url=[NSURL URLWithString:@"https://poketrail.pages.dev/version.txt"];
+ auto request=[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:8.];
+ auto session=[NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]];
+ __weak TrailApp* app=self;
+ auto task=[session dataTaskWithRequest:request completionHandler:^(NSData* data,NSURLResponse* response,NSError* error){
+  BOOL ok=!error&&[[response URL]isEqual:url]&&[(NSHTTPURLResponse*)response statusCode]==200&&[data length]<=13;
+  [app performSelectorOnMainThread:@selector(versionReceived:) withObject:(ok?data:nil) waitUntilDone:NO];
+ }];
+ [task resume];[session finishTasksAndInvalidate];
+}
+-(void)versionReceived:(NSData*)data{
+ if(closing)return;
+ checking=NO;
+ int v=releases::parse(static_cast<const char*>([data bytes]),[data length]);
+ if(v) newer=v>releases::current?[NSString stringWithFormat:@"%d.%d.%d",v/1000000,v/1000%1000,v%1000]:nil;
+ NSString* title=newer?[NSString stringWithFormat:@"下载新版 %@",newer]:@"检查更新";
+ [updateItem setTitle:title];[updateButton setTitle:title];
+ [[status button]setToolTip:newer?title:@"PokéTrail · 桌面伙伴"];
+ [[status button]setTitle:newer?(hasSymbol?@"↑":@"PT ↑"):(hasSymbol?@"":@"PT")];
+ [self scheduleVersionCheck:v?86400.:10800.];
+ if(manualCheck){
+  manualCheck=NO;
+  if(newer)[self show:nil];
+  else notify(v?@"已是最新版本":@"暂时无法检查更新",v?@"PokéTrail 2.1.0":@"请检查网络连接，稍后重试。");
+ }
+}
 -(void)prepareMenu{
  status=[[NSStatusBar systemStatusBar]statusItemWithLength:NSVariableStatusItemLength];
  NSImage* symbol=[NSImage imageWithSystemSymbolName:@"pawprint.fill" accessibilityDescription:@"PokéTrail"];
- if(symbol)[[status button]setImage:symbol];else [[status button]setTitle:@"PT"];
+ hasSymbol=symbol!=nil;
+ if(symbol){[[status button]setImage:symbol];[[status button]setImagePosition:NSImageLeft];}
+ else [[status button]setTitle:@"PT"];
  [[status button]setToolTip:@"PokéTrail · 桌面伙伴"];
  NSMenu* menu=[[NSMenu alloc]initWithTitle:@"PokéTrail"];
  menuRow(menu,@"打开伙伴面板",self,@selector(show:));
@@ -163,6 +215,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [menu addItem:[NSMenuItem separatorItem]];
  loginItem=menuRow(menu,@"登录时自动启用",self,@selector(login:));
  menuRow(menu,@"打开系统登录项…",self,@selector(openLogin:));
+ updateItem=menuRow(menu,@"检查更新",self,@selector(manualUpdate:));
  menuRow(menu,@"退出并还原指针",self,@selector(quit:));
  [status setMenu:menu];
 }
@@ -170,7 +223,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  panel=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,596,492)
   styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
   backing:NSBackingStoreBuffered defer:NO];
- [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.0   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
+ [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.1.0   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
  auto base=[panel contentView];
  portraitView=[[Cover alloc]initWithFrame:NSMakeRect(20,289,556,184)];[base addSubview:portraitView];
  for(int i=0;i<Count;i++){
@@ -180,12 +233,13 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   [b setTag:i];[b setTitle:species(i)];[b setTarget:self];[b setAction:@selector(choose:)];
   [b setFont:[NSFont systemFontOfSize:13.]];[base addSubview:b];pets[i]=b;
  }
- sizeText=caption(base,@"伙伴大小",NSMakeRect(22,160,260,21),13,true);
- speedText=caption(base,@"跟随速度",NSMakeRect(310,160,260,21),13,true);
- for(int j=0;j<2;j++){
-  auto slider=[NSSlider sliderWithValue:j?prefs.power:prefs.size minValue:j?0:Smallest maxValue:j?100:Biggest
+ sizeText=caption(base,@"伙伴大小",NSMakeRect(22,160,174,21),13,true);
+ speedText=caption(base,@"跟随速度",NSMakeRect(214,160,174,21),13,true);
+ distanceText=caption(base,@"指针间距",NSMakeRect(406,160,174,21),13,true);
+ for(int j=0;j<3;j++){
+  auto slider=[NSSlider sliderWithValue:(j==2?prefs.distance:j?prefs.power:prefs.size) minValue:(j?0:Smallest) maxValue:(j==2?MaxDistance:j?100:Biggest)
                          target:self action:@selector(adjust:)];
-  [slider setFrame:NSMakeRect(18+j*288,131,270,23)];[slider setTag:j];[slider setContinuous:YES];
+  [slider setFrame:NSMakeRect(18+j*192,131,176,23)];[slider setTag:j];[slider setContinuous:YES];
   [base addSubview:slider];
  }
  NSString* labels[]={@"白色描边",@"互动特效",@"自动打盹",@"保留系统指针",@"登录时自动启用"};
@@ -195,8 +249,10 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   [b setFrame:NSMakeRect(X[j],87,j<3?96:124,27)];[b setTag:j];[b setFont:[NSFont systemFontOfSize:12.5]];
   [base addSubview:b];checks[j]=b;
  }
- detail=caption(base,@"",NSMakeRect(22,26,365,36),12);
+ detail=caption(base,@"",NSMakeRect(22,26,238,36),12);
  [detail setTextColor:[NSColor secondaryLabelColor]];
+ updateButton=[NSButton buttonWithTitle:@"检查更新" target:self action:@selector(manualUpdate:)];
+ [updateButton setFrame:NSMakeRect(265,21,137,38)];[base addSubview:updateButton];
  use=[NSButton buttonWithTitle:@"启用桌面指针" target:self action:@selector(toggle:)];
  [use setFrame:NSMakeRect(406,21,174,38)];[use setKeyEquivalent:@"\r"];[base addSubview:use];
 }
@@ -215,6 +271,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 -(void)save{
  auto d=[NSUserDefaults standardUserDefaults];
  [d setInteger:prefs.theme forKey:@"species"];[d setInteger:prefs.size forKey:@"size"];[d setInteger:prefs.power forKey:@"power"];
+ [d setInteger:prefs.distance forKey:@"distance"];
  [d setBool:prefs.keep forKey:@"keep"];[d setBool:!prefs.outline forKey:@"noBorder"];
  [d setBool:!prefs.effects forKey:@"simple"];[d setBool:!prefs.nap forKey:@"awake"];
 }
@@ -226,6 +283,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  }
  [sizeText setStringValue:[NSString stringWithFormat:@"伙伴大小   %d pt",prefs.size]];
  [speedText setStringValue:[NSString stringWithFormat:@"跟随速度   %d%%",prefs.power]];
+ [distanceText setStringValue:[NSString stringWithFormat:@"指针间距   +%d pt",prefs.distance]];
  auto service=[SMAppService mainAppService];
  bool autoOn=[service status]==SMAppServiceStatusEnabled;
  bool values[]={prefs.outline,prefs.effects,prefs.nap,prefs.keep,autoOn};
@@ -245,7 +303,8 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 }
 -(void)adjust:(NSSlider*)sender{
  int n=int(round([sender doubleValue]));
- if([sender tag])prefs.power=clamp(n,0,100);else prefs.size=clamp(n,Smallest,Biggest);
+ if([sender tag]==2)prefs.distance=clamp(n,0,MaxDistance);
+ else if([sender tag])prefs.power=clamp(n,0,100);else prefs.size=clamp(n,Smallest,Biggest);
  [self save];[self refill];lastMove=now();
 }
 -(void)configure:(NSButton*)sender{
@@ -328,7 +387,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 }
 -(void)begin{
  if(running||closing)return;
- V p=pointer();overlay->live.reset(prefs.theme,p.x,p.y,float(prefs.size));
+ V p=pointer();overlay->live.pet.cfg.distance=prefs.distance;overlay->live.reset(prefs.theme,p.x,p.y,float(prefs.size));
  buttons=0;sampleValue=0;lastTick=0;lastMove=lastButton=now();running=YES;
  NSEventMask mask=(1UL<<NSEventTypeLeftMouseDown)|(1UL<<NSEventTypeLeftMouseUp)|
  (1UL<<NSEventTypeRightMouseDown)|(1UL<<NSEventTypeRightMouseUp)|(1UL<<NSEventTypeOtherMouseDown)|
@@ -395,7 +454,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
    if(hidden&&CGCursorIsVisible()){[self releasePointer];[self refill];}
   }
   int options=(prefs.outline?1:0)|(prefs.effects?2:0)|(prefs.nap?4:0)|((prefs.keep||!hidden)?8:0)|(sampleValue==7?16:0);
-  world.pet.cfg.theme=prefs.theme;
+  world.pet.cfg.theme=prefs.theme;world.pet.cfg.distance=prefs.distance;
   world.frame(p,dt,monitor,options,sampleValue==7?0:sampleValue,float(prefs.size),float(prefs.power),dpi);
   int span=int(ceil(max(float(prefs.size),world.pet.currentSize)*5.8f/2))*2+124;
   double x=floor(p.x)-span*.5,y=floor(-p.y)-span*.5;
@@ -417,11 +476,13 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  auto d=[NSUserDefaults standardUserDefaults];
  prefs.theme=clamp(int([d integerForKey:@"species"]),0,5);
  if([d objectForKey:@"size"])prefs.size=clamp(int([d integerForKey:@"size"]),Smallest,Biggest);
+ prefs.distance=clamp(int([d integerForKey:@"distance"]),0,MaxDistance);
  if([d objectForKey:@"power"])prefs.power=clamp(int([d integerForKey:@"power"]),0,100);
  prefs.keep=[d boolForKey:@"keep"];prefs.outline=![d boolForKey:@"noBorder"];
  prefs.effects=![d boolForKey:@"simple"];prefs.nap=![d boolForKey:@"awake"];
  if(!pt::load(prefs.theme)){notify(@"无法读取 3D 模型",@"请重新解压整个下载包，将 PokeTrail.app 拖入“应用程序”后打开。");[self quit:nil];return;}
  [self prepareMenu];[self preparePanel];[self prepareLayer];[self refill];
+ [self scheduleVersionCheck:4.8];
  auto center=[[NSWorkspace sharedWorkspace]notificationCenter];
  [center addObserver:self selector:@selector(doze:) name:NSWorkspaceWillSleepNotification object:nil];
  [center addObserver:self selector:@selector(wake:) name:NSWorkspaceDidWakeNotification object:nil];
@@ -433,7 +494,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  else [self show:nil];
 }
 -(void)applicationWillTerminate:(NSNotification*)notification{
- closing=YES;[timer invalidate];timer=nil;[self end];
+ closing=YES;[updateTimer invalidate];updateTimer=nil;[timer invalidate];timer=nil;[self end];
  [[[NSWorkspace sharedWorkspace]notificationCenter]removeObserver:self];
 }
 @end

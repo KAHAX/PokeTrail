@@ -86,6 +86,7 @@ __attribute__((objc_root_class))
 +(instancetype)new;
 -(instancetype)init;
 -(BOOL)isEqual:(id)other;
+-(void)performSelectorOnMainThread:(SEL)selector withObject:(id)obj waitUntilDone:(BOOL)wait;
 -(BOOL)respondsToSelector:(SEL)sel;
 @end
 @interface NSString:NSObject
@@ -118,6 +119,32 @@ __attribute__((objc_root_class))
 @interface NSWorkspace:NSObject
 +(NSWorkspace*)sharedWorkspace;
 -(NSNotificationCenter*)notificationCenter;
+-(BOOL)openURL:(NSURL*)url;
+@end
+@interface NSURL:NSObject
++(instancetype)URLWithString:(NSString*)url;
+@end
+@interface NSURLRequest:NSObject
++(instancetype)requestWithURL:(NSURL*)url cachePolicy:(NSUInteger)policy timeoutInterval:(double)seconds;
+@end
+const NSUInteger NSURLRequestReloadIgnoringLocalCacheData=1;
+const NSUInteger NSImageLeft=2;
+@interface NSURLResponse:NSObject
+-(NSURL*)URL;
+@end
+@interface NSHTTPURLResponse:NSURLResponse
+-(NSInteger)statusCode;
+@end
+@interface NSURLSessionConfiguration:NSObject
++(instancetype)ephemeralSessionConfiguration;
+@end
+@interface NSURLSessionDataTask:NSObject
+-(void)resume;
+@end
+@interface NSURLSession:NSObject
++(instancetype)sessionWithConfiguration:(NSURLSessionConfiguration*)configuration;
+-(NSURLSessionDataTask*)dataTaskWithRequest:(NSURLRequest*)request completionHandler:(void (^)(NSData*,NSURLResponse*,NSError*))handler;
+-(void)finishTasksAndInvalidate;
 @end
 @interface NSRunLoop:NSObject
 +(NSRunLoop*)mainRunLoop;

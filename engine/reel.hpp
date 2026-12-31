@@ -69,10 +69,10 @@ constexpr Cue runCues[]={
 };
 constexpr Cue more[]={
  {0,L"耳朵和尾巴",4},{2.56f,L"按住拖动",1},{4.83f,L"松手",0},
- {5.51f,L"快速绕两圈",0},{6.44f,L"转晕了",4},{7.91f,L"慢慢起身",4},{8.47f,L"恢复跟随",0}
+ {5.51f,L"快速绕五圈",0},{7.85f,L"顺势转圈",0},{8.86f,L"摇摇晃晃",4},{9.62f,L"转晕了",4},{11.12f,L"慢慢起身",4},{11.66f,L"恢复跟随",0}
 };
 inline V orbitPoint(float t,float begin,float duration,float centerY,float radius){
- float a=pi+2*tau*sat((t-begin)/duration);
+ float a=pi+5*tau*sat((t-begin)/duration);
  return V{150,centerY}+dir(a)*radius;
 }
 inline V reelPath(float t,int scene,bool small){
@@ -84,7 +84,7 @@ inline V reelPath(float t,int scene,bool small){
  if(small){
   go(.14f,.746f,{173,153},-11);
   go(2.69f,3.378f,{105,153},6);
-  if(t>=4.36f)p=orbitPoint(t,4.36f,1.014f,153,45);
+  if(t>=4.36f)p=orbitPoint(t,4.36f,2.34f,153,45);
  }else if(scene==0){
   go(.136f,.770f,{169,150},-13);
   go(4.62f,5.36f,{112,150},4);
@@ -102,12 +102,12 @@ inline V reelPath(float t,int scene,bool small){
    float f=sat((t-2.75f)/1.97f),a=tau*f-.618f*sin(tau*f);
    p={163-54*cos(a),136-34*sin(a)};
   }
-  if(t>=5.51f)p=orbitPoint(t,5.51f,1.033f,136,41);
-  go(8.464f,8.957f,{187,154},-19);
+  if(t>=5.51f)p=orbitPoint(t,5.51f,2.34f,136,41);
+  go(11.704f,12.20f,{187,154},-19);
  }
  return p;
 }
-constexpr int loopFrames=441;
+constexpr int loopFrames=594;
 constexpr float loopRate=50.f;
 struct Trim {float gait=0,fly=0,time=0;};
 inline void reelStep(Pet& m,int n,float hz,int scene,bool small,Trim phase={}){
@@ -161,7 +161,7 @@ inline Trim alignLoop(const Pet& source,float hz){
 }
 inline void media(bool smallLoop,bool inspect,bool audit=false){
  const int width=smallLoop?932:1600,height=smallLoop?524:900;
- const int frames=smallLoop?loopFrames:1620;
+ const int frames=smallLoop?loopFrames:1818;
  const float hz=smallLoop?2*loopRate:120.f;
  const int pad=smallLoop?8:32,gap=smallLoop?8:18,top=smallLoop?8:112;
  const int cellW=smallLoop?300:500,cellH=smallLoop?250:370;
@@ -172,7 +172,7 @@ inline void media(bool smallLoop,bool inspect,bool audit=false){
  Trim offsets[Count]{};bool seen[Count]{};
  int n=0,overlaps=0,clip=0,wrong=0;
  for(int frame=0;frame<frames;frame++){
-  int scene=smallLoop?0:frame/540;
+  int scene=smallLoop?0:min(2,frame/540);
   bool single=scene==1;
   int origin=scene*540,step=(frame-origin)*2;
   float t=step/hz;
@@ -194,7 +194,7 @@ inline void media(bool smallLoop,bool inspect,bool audit=false){
   }
   if(inspect){
    bool sample=false;
-   for(int ms:{0,330,410,510,600,790,1150,1490,1850,2070,2320,2760,3200,3620,4210,4630,4840,5110,5490,5710,5760,5970,6180,6760,7450,8040,8730})
+   for(int ms:{0,330,410,510,600,790,1150,1490,1850,2070,2320,2760,3200,3620,4210,4630,4840,5110,5490,5710,5760,5970,6180,6760,7450,8040,8730,9640,10200,10700,11400,12010})
     if(frame-origin==int(ms*(smallLoop?.05f:.06f)+.5f))sample=true;
    if(!sample)continue;
   }

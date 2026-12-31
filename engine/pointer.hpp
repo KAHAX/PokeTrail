@@ -13,7 +13,13 @@ struct Stencil {
  int h=n/2;float unit=n/32.f;
  g.begin(unit*samples);g.clear();
  V center{(h+.5f)/unit,(h+.5f)/unit};
- if(link)contact(g,center,4.55f,theme.accent,1,true);
+ // A small visible centre remains in the hardware cursor even if the
+ // overlay or its render thread stalls. It fits inside every contour.
+ if(code<0){
+  g.dot(center,1.73f,0x30252d);
+  g.dot(center,1.08f,theme.accent);
+ }
+ else if(link)contact(g,center,4.55f,theme.accent,1,true);
  else pointerShape(g,center,theme.accent,Letter::type(code),Letter::amount(code));
  check(g.end());
  BITMAPINFO bi={};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=n;bi.bmiHeader.biHeight=-n;
@@ -38,8 +44,7 @@ struct Stencil {
  DeleteObject(b);DeleteObject(mask);return cursor;
 }
 };
-// Cache each contour as a native, centre-hotspot cursor. Neither window
-// nor desktop needs to draw shapes on the input thread during a transition.
+// Panel-only cursors. These private frames never change a system role.
 struct InkFrames {
  HCURSOR dot[Letter::cacheCount]{},link=nullptr;
  bool complete=false;
@@ -240,7 +245,7 @@ inline int watchCursor(DWORD id,DWORD token){
 }
 class PointerLease {
  CursorPair saved;
- InkFrames library[Count];int contour=-1,themeID=0,resizeFrame[edgeKinds]{};
+
  Handle done,helper;
  bool owns=false,restoreFailed=false;
  bool startBackup(){
@@ -264,34 +269,18 @@ public:
    saved.load();
    if(!saved.ok()||!startBackup()){release();return false;}
   }
-  int idx=0;while(idx<Count-1&&themes[idx].dex!=theme.dex)++idx;
+  // Install exactly once per theme. Swapping OCR_NORMAL/OCR_IBEAM on
+  // each morph frame invalidates native cursors in unrelated windows.
+  // Keep arrow and link fully native. Beam and sizing animations share
+  // a stable centre and are composited with the pet in one presentation.
   try{
-   if(!library[idx].prepare(theme)){release();return false;}
+   Stencil stencil;
+   owns=true;
+   for(int i=0;i<cursorRoles;i++){
+    HCURSOR h=stencil.make(i==1,theme,i>=2?-1:0);
+    if(!h||!SetSystemCursor(h,cursorRole(i))){release();return false;}
+   }
   }catch(...){release();return false;}
-  themeID=idx;contour=-1;owns=true;
-  for(auto& f:resizeFrame)f=-1;
-  auto hover=duplicateCursor(library[idx].link);
-  if(!hover||!SetSystemCursor(hover,OCR_HAND)||!shape(0)){release();return false;}
-  return true;
- }
- bool shape(int frame,Pin hovered=Pin::Dot){
-  if(!owns)return true;
-  auto swap=[&](int f,DWORD role){
-   auto cursor=duplicateCursor(library[themeID].at(false,f));
-   return cursor&&SetSystemCursor(cursor,role);
-  };
-  // Keep a departing contour on the normal arrow. Change only the
-  // resize role actually under the mouse and clear the previous one.
-  if(contour!=frame){
-   if(!swap(frame,OCR_NORMAL)||!swap(frame,OCR_IBEAM)){release();return false;}
-   contour=frame;
-  }
-  for(int i=0;i<edgeKinds;i++){
-   int target=edgePin(i)==hovered?frame:0;
-   if(resizeFrame[i]==target)continue;
-   if(!swap(target,resizeRole(i))){release();return false;}
-   resizeFrame[i]=target;
-  }
   return true;
  }
  bool safe()const{return !owns||(helper.h&&WaitForSingleObject(helper,0)==WAIT_TIMEOUT&&visibleRoles());}

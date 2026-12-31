@@ -10,6 +10,36 @@ inline double monitorHz(HMONITOR monitor){
   return clamp(double(dm.dmDisplayFrequency),60.,240.);
  return 120.;
 }
+// A foreground app may explicitly capture/hide the pointer in a game
+// or presentation. Ordinary typing and shell hand-offs only temporarily
+// hide the system shape. Neither changes the pointer's screen position.
+inline bool immersiveCursor(POINT pt){
+ RECT bounds{},clip{};MONITORINFO mon{sizeof(mon)};
+ auto window=GetForegroundWindow();
+ if(GetClipCursor(&clip)&&(clip.right-clip.left<=2||clip.bottom-clip.top<=2))return true;
+ if(!window||!GetWindowRect(window,&bounds)||!GetMonitorInfoW(MonitorFromPoint(pt,MONITOR_DEFAULTTONEAREST),&mon))return false;
+ const RECT& r=mon.rcMonitor;
+ return bounds.left<=r.left&&bounds.top<=r.top&&bounds.right>=r.right&&bounds.bottom>=r.bottom&&
+        !(GetWindowLongPtrW(window,GWL_STYLE)&WS_CAPTION);
+}
+struct CursorSample {
+ HCURSOR last=nullptr;
+ double seen=0;
+ bool sample(double now,POINT& pos,HCURSOR& shape,bool& hidden){
+  CURSORINFO info{sizeof(info)};
+  bool ok=!!GetCursorInfo(&info);
+  if(ok&&(info.flags&CURSOR_SUPPRESSED)){last=nullptr;return false;}
+  hidden=!(ok&&info.hCursor&&(info.flags&CURSOR_SHOWING));
+  if(!hidden){
+   seen=now;last=shape=info.hCursor;pos=info.ptScreenPos;return true;
+  }
+  // GetCursorPos also fails on an inaccessible input desktop. Never
+  // synthesize a position or reuse coordinates from the last desktop.
+  if(!last||!GetCursorPos(&pos))return false;
+  if(now-seen>.24&&immersiveCursor(pos))return false;
+  shape=last;return true;
+ }
+};
 struct Region {
  int x=0,y=0,w=0,h=0;
  double smallerAt=0;
@@ -126,15 +156,16 @@ class Desktop {
   bool lkey=false,rkey=false,mkey=false,suspend=true;
   HMONITOR monitor=nullptr;
   float scale=1,rate=120;
-  double last=seconds(),due=0,raise=0,beat=0,lastSeen=-1;
-  HCURSOR lastShape=nullptr;
+  double last=seconds(),due=0,raise=0,beat=0,checkStack=0;
+  CursorSample cursor;
+  HWND previousRoot=nullptr;
   bool sleepMode=false;
   auto report=[&](bool active,bool keep=false,int error=0){
    notify(active,keep,lease.restoreError()?5:error);
   };
   auto stop=[&](){
    input.clear();hide();if(registered)raw(false);lease.release();enabled=false;
-   suspend=true;report(false);
+   suspend=true;cursor={};report(false);
   };
   auto keys=[&](int i){return (GetAsyncKeyState(i)&0x8000)!=0;};
   auto setKeeps=[&](){
@@ -187,18 +218,8 @@ class Desktop {
     beat=now;
     if(!lease.safe()){lease.release();kept=true;m.cfg.keep=true;report(true,true,4);}
    }
-   CURSORINFO ci{sizeof(ci)};
-   bool reported=!!GetCursorInfo(&ci);
-   bool blocked=reported&&(ci.flags&CURSOR_SUPPRESSED)!=0;
-   bool good=reported&&ci.hCursor&&(ci.flags&CURSOR_SHOWING)&&!blocked;
-   POINT pos=ci.ptScreenPos;
-   // Native cursor substitution can give Windows a missing shape for
-   // one display tick. Never hide or recreate the pet for that tick.
-   // An explicitly suppressed pointer or our own panel still hides it.
-   if(good){lastShape=ci.hCursor;lastSeen=now;}
-   else if(!blocked&&!suspend&&lastShape&&now-lastSeen<.066&&GetCursorPos(&pos)){
-    ci.hCursor=lastShape;good=true;
-   }
+   POINT pos{};HCURSOR shape=nullptr;bool hidden=false;
+   bool good=cursor.sample(now,pos,shape,hidden);
    if(good&&owner&&IsWindowVisible(owner)&&!IsIconic(owner)){
     RECT rect{};GetWindowRect(owner,&rect);
     if(PtInRect(&rect,pos)){
@@ -209,7 +230,6 @@ class Desktop {
    bool swapped=GetSystemMetrics(SM_SWAPBUTTON)!=0;
    bool lb=keys(swapped?VK_RBUTTON:VK_LBUTTON),rb=keys(swapped?VK_LBUTTON:VK_RBUTTON),mb=keys(VK_MBUTTON);
    if(!good){
-    if(!kept&&!lease.shape(0)){kept=true;report(true,true,4);}
     hide();input.clear();suspend=true;lkey=lb;rkey=rb;mkey=mb;
     due=now+.055;sleepMode=true;continue;
    }
@@ -223,15 +243,16 @@ class Desktop {
     auto& r=mi.rcMonitor;m.screen={r.left/scale,r.top/scale,r.right/scale,r.bottom/scale};
     rate=float(monitorHz(mon));
    }
-   bool link=ci.hCursor==LoadCursorW(nullptr,IDC_HAND);
-   bool classic=ci.hCursor==LoadCursorW(nullptr,IDC_ARROW);
-   bool busy=ci.hCursor==LoadCursorW(nullptr,IDC_WAIT)||ci.hCursor==LoadCursorW(nullptr,IDC_APPSTARTING);
-   bool text=ci.hCursor==LoadCursorW(nullptr,IDC_IBEAM);
-   Pin edge=systemEdge(ci.hCursor);
+   bool link=shape==LoadCursorW(nullptr,IDC_HAND);
+   bool classic=shape==LoadCursorW(nullptr,IDC_ARROW);
+   bool busy=shape==LoadCursorW(nullptr,IDC_WAIT)||shape==LoadCursorW(nullptr,IDC_APPSTARTING);
+   bool text=shape==LoadCursorW(nullptr,IDC_IBEAM);
+   Pin edge=systemEdge(shape);
+   bool drawPin=!kept&&(text||resizePin(edge)||(hidden&&(classic||link)));
    bool precise=text||resizePin(edge);
    if(!classic&&!link&&!busy&&!precise){
     for(auto id:{IDC_CROSS,IDC_NO,IDC_UPARROW})
-     if(ci.hCursor==LoadCursorW(nullptr,id)){precise=true;break;}
+     if(shape==LoadCursorW(nullptr,id)){precise=true;break;}
    }
    m.cfg.keep=kept||(!classic&&!link&&!busy&&!text&&!resizePin(edge));
    V p={pos.x/scale,pos.y/scale};
@@ -240,9 +261,9 @@ class Desktop {
    }
    float elapsed=float(now-last);last=now;
    m.advance(p,elapsed,link,precise,busy,text,edge);
-   if(!kept&&!lease.shape(m.letter.frame(),edge)){
-    lease.release();kept=true;m.cfg.keep=true;report(true,true,4);
-   }
+   // Preserve the departing contour while it contracts into the
+   // native dot. Never paint over an application's private pointer.
+   drawPin|=!kept&&classic&&m.letter.u>0;
    bool seenL=false,seenR=false,seenM=false;
    while(!input.empty()){
     auto event=input.front();input.pop_front();
@@ -266,9 +287,20 @@ class Desktop {
     region.update(m.bounds(),scale,now);
     if(region.w!=s->w||region.h!=s->h)s->create(*g,region.w,region.h);
     g->begin(scale,.5f-float(region.x),.5f-float(region.y));g->clear();
-    m.paint(*g,true);check(g->end());
-    present(*s,region,now-raise>2.25);
-    if(now-raise>2.25)raise=now;
+    m.paint(*g,!drawPin);check(g->end());
+    // A taskbar, popup or always-on-top surface may move above a
+    // WS_EX_TOPMOST layer. Recover on entry without hide/show cycling.
+    bool refresh=false;
+    if(now>=checkStack){
+     checkStack=now+.044;
+     HWND front=GetWindow(layer,GW_HWNDPREV);
+     HWND root=front?GetAncestor(WindowFromPoint(pos),GA_ROOT):nullptr;
+     if(root&&root!=layer&&(GetWindowLongPtrW(root,GWL_EXSTYLE)&WS_EX_TOPMOST))
+      refresh=root!=previousRoot||now-raise>.28;
+     previousRoot=root;
+    }
+    present(*s,region,refresh);
+    if(refresh)raise=now;
    }catch(...){
     stop();g.reset();s.reset();want=false;report(false,false,3);continue;
    }

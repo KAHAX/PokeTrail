@@ -51,7 +51,7 @@ struct FeatureFilm {
   return *example;
  }
  static V loopPoint(float t){
-  float angle=tau*2*sat((t-.32f)/1.112f);
+  float angle=tau*5*sat((t-.32f)/2.35f);
   V r=dir(pi-angle);
   return V{146,120}+V{r.x,r.y*.89f}*47.f;
  }
@@ -154,7 +154,7 @@ struct FeatureFilm {
   show(Turtle,origin,0);
  }
  void landing(float t){
-  title(false,L"转晕彩蛋",t<1.4f?L"松开按键，快速绕两圈":t<2.88f?L"失去平衡，倒地":t<3.54f?L"撑地起身":L"恢复跟随");
+  title(false,L"转晕彩蛋",t<2.67f?L"松开按键，快速绕五圈":t<3.7f?L"顺势转圈":t<4.45f?L"摇摇晃晃":t<6.f?L"失去平衡，倒地":t<6.52f?L"撑地起身":L"恢复跟随");
   for(int id=0;id<Count;id++){
    auto& theme=themes[id];auto& m=group[id];
    V origin{18.f+312*(id%3),62.f+236*(id/3)};
@@ -173,7 +173,7 @@ struct FeatureFilm {
   int count=0;
   for(int scene=0;scene<3;scene++){
    if(gif&&scene==1)continue;
-   int frames=(scene==0?5:scene==1?6:4)*fps;
+   int frames=(scene==0?5:scene==1?6:7)*fps;
    for(int n=0;n<frames;n++){
     float t=n/float(fps);
     if(n>0)step(scene,n*2-1);

@@ -152,7 +152,7 @@ inline void Pet::paint(Paint& g,bool hardware,int slot){
   if(dizzy.lights>.001f){
    float radius=clamp(drawSize()*.079f,3.8f,10.9f);
    for(int j=0;j<3;j++){
-    float a=dizzy.age*6.65f+tau*j/3;
+    float a=-dizzy.side*dizzy.age*6.65f+tau*j/3;
     float head=id==Karp?side.x*-.08f:.5f*(body.eye[0].x+body.eye[1].x)/drawSize();
     float left=head*view.dazed;
     constexpr float clearance[]={.421f,.505f,.467f,.411f,.362f};

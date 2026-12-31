@@ -119,8 +119,9 @@ kbd{display:inline-block;font:600 .88em/1.6 -apple-system,BlinkMacSystemFont,Ari
 .actions button{font-size:.935rem;font-weight:600;background:var(--paper);padding:9px clamp(12px,1.08vw,19px);border-radius:14px}
 .actions button:hover,.actions [aria-pressed=true]{background:var(--accent);color:#191a1e}
 .tune{gap:13px;font-size:.94rem;font-weight:600;white-space:nowrap}
+.tune + .tune{margin-top:17px}
 .tune input{width:80px;min-width:0;flex:1;accent-color:var(--ink)}
-.tune output{color:var(--subtle);min-width:51px;text-align:right;font-variant-numeric:tabular-nums}
+.tune output{color:var(--subtle);min-width:58px;text-align:right;font-variant-numeric:tabular-nums}
 .playground{position:relative;min-height:380px;background:var(--tint);transition:background .25s;isolation:isolate;color:#26262b;overflow:hidden;touch-action:pan-y}
 .watermark{position:absolute;height:100%;right:4%;top:-10%;aspect-ratio:1;transform:rotate(-19deg);color:#fff;opacity:.32;z-index:-1}
 .playground .note{position:absolute;top:22px;left:24px;color:#18191cc4;font-size:.92rem;font-weight:600;pointer-events:none}

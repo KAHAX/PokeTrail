@@ -15,13 +15,13 @@ inline void orbitQA(){
     if(n==5)m.event(Event::Down);
     float how=0,up=0,hit=-1,worst=0,wind=0,angle=0;
     V last=m.anchor,step{},stop{};bool once=false;
-    for(int k=1;k<hz*(period*3.1f+2.4f);k++){
-     float t=k*dt,u=min(t/period,3.06f);
+    for(int k=1;k<hz*(period*5.2f+4.4f);k++){
+     float t=k*dt,u=min(t/period,5.15f);
      float a=(u*tau+.043f*sin(3*tau*u))*direction;
      V r=dir(pi+a)*radius;r.y*=.957f;
      V p=mid+r*size;
      if(n%2)p={round(p.x),round(p.y)};
-     if(n==5&&k==int(hz*(period*3.09f)))m.event(Event::Up);
+     if(n==5&&k==int(hz*(period*5.17f)))m.event(Event::Up);
      if(hit>0&&n==4&&t>hit+.48f&&!once){
       m.event(Event::Down);m.event(Event::Up);interrupted++;once=true;
      }
@@ -31,7 +31,7 @@ inline void orbitQA(){
      angle=wrap(m.view.yaw-prev);
      auto& d=m.dizzy;
      if(d.active()&&d.age>=0&&hit<0){falls++;hit=t;left=min(left,abs(wind)/tau);total+=t/period;}
-     if(hit<0&&u<3.f)wind+=angle;
+     if(hit<0&&u<5.f)wind+=angle;
      if(d.active()){
       how=max(how,d.down);
       V dx=m.anchor-last;
@@ -119,8 +119,8 @@ inline void playQA(){
    float start=branch?.25f*pi:r.angle();
    float dt=1.f/hz,sum=0,high=0,maxDrift=0;
    bool triggered=false;
-   for(int i=1;i<=int((period*3.58f+.48f)*hz);++i){
-    float t=i*dt,u=min(3.58f,t/period);
+   for(int i=1;i<=int((period*5.58f+2.26f)*hz);++i){
+    float t=i*dt,u=min(5.58f,t/period);
     float a=start+direction*(u*tau+.12f*sin(tau*u*2));
     V p=mid+dir(a)*(size*radius*(1+.088f*sin(2.3f*tau*u)));
     p.y=mid.y+(p.y-mid.y)*.92f;
@@ -149,11 +149,11 @@ inline void playQA(){
 inline void interruptQA(){
  for(int id=0;id<Count;id++){
   int count=0;float peak=0,vel=0,ang=0,delta=0,blink=0,which=0,accTime=0;
-  for(int offset:{6,21,32,48,69,107,145})for(int kind=0;kind<4;kind++){
+  for(int offset:{6,21,95,152,217,282,345})for(int kind=0;kind<4;kind++){
    Pet p;p.cfg.theme=id;p.cfg.size=62;p.reset({386,480});V mid=p.path.feet;
    int hit=0;Pulse test;
    V from{};
-   for(int j=1;j<344;j++){
+   for(int j=1;j<678;j++){
     float t=j/120.f;
     V q=mid+dir(pi+tau*t/.361f)*31.f;
     if(hit&&j>=hit+offset){

@@ -30,10 +30,16 @@ struct Letter {
   return f<=frames?f/float(frames):((f-frames-1)%edgeFrames+1)/float(edgeFrames);
  }
  float u=0,v=0;
- Pin form=Pin::Dot,requested=Pin::Dot;
+ Pin form=Pin::Dot,requested=Pin::Dot,candidate=Pin::Dot;
+ float stable=0;
  int frame()const{return code(form,u);}
  void advance(Pin wanted,float dt){
-  requested=wanted;
+  // Ignore single-sample role changes on mixed text/image surfaces.
+  // Filter only intent. The displayed point always uses the raw position.
+  if(wanted!=candidate){candidate=wanted;stable=0;}
+  stable=min(.1f,stable+dt);
+  if(stable>=(wanted==Pin::Dot?.046f:.026f))requested=wanted;
+  wanted=requested;
   // Collapse the previous outline before changing axes. Keep the same
   // hotspot and preserve velocity if the pointer brushes the boundary.
   if(u<=0){form=wanted;v=0;}
@@ -45,7 +51,7 @@ struct Letter {
   if(u==0){form=wanted;v=0;}
   if(u>=1&&v>0)v=0;
  }
- bool changing()const{return (u>0&&u<1)||form!=requested||(u==0&&requested!=Pin::Dot);}
+ bool changing()const{return candidate!=requested||(u>0&&u<1)||form!=requested||(u==0&&requested!=Pin::Dot);}
 };
 inline void contact(Paint& g,V p,float radius,C accent,float alpha=1,bool link=false){
  g.dot(p,radius+2.25f,0x16141c,alpha*.16f);

@@ -159,7 +159,7 @@ inline C rgb(float r,float g,float b){return (byte(r)<<16)|(byte(g)<<8)|byte(b);
 inline C blend(C a,C b,float f){return rgb(mix(float(a>>16),float(b>>16),f),mix(float((a>>8)&255),float((b>>8)&255),f),mix(float(a&255),float(b&255),f));}
 inline uint32_t pixel(C color,float a=1){a=sat(a);return (uint32_t(byte(a*255))<<24)|rgb((color>>16)*a,((color>>8)&255)*a,(color&255)*a);}
 constexpr C Black=0x111111,White=0xffffff,Yellow=0xffd62c;
-constexpr int Smallest=32,DefaultSize=62,Biggest=112,Count=6;
+constexpr int Smallest=32,DefaultSize=62,Biggest=112,MaxDistance=24,Count=6;
 enum Species { Pika, Turtle, Bulb, Ember, Mew, Karp };
 struct Theme{
  int dex;
@@ -178,6 +178,7 @@ constexpr Theme themes[]={
 struct Settings{
  int theme=0,size=DefaultSize,power=56;
  bool keep=false,night=false,outline=true,effects=true,nap=true;
+ int distance=0; // extra logical pixels beyond the species' natural stance
  const Theme& colors()const{return themes[clamp(theme,0,Count-1)];}
  float strength()const{return power*.01f;}
 };

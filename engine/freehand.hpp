@@ -11,23 +11,23 @@ inline void windingQA(){
   for(int hz:{30,60,144,240})for(int sign:{-1,1})for(int variety=0;variety<3;variety++)for(float r:{25.f,43.f,73.f,108.f,152.f}){
    float dpi=variety?1.5f:1.f,t=0;int n=0;
    V c{-200,600},prev{};Winding w;
-   while(t<2.04f*period){
+   while(t<5.44f*period){
     float dt=(1+.19f*sin(n*1.715f))/hz;t+=dt;n++;
-    float u=min(t/period,2.f);
+    float u=min(t/period,5.42f);
     float a=variety*.9f+sign*(u*tau+.22f*sin(tau*2*u)+.098f*sin(tau*3.1f*u));
     float reach=r*(1+(variety+1)*(.055f*sin(tau*1.76f*u)+.018f*sin(tau*3.42f*u)));
     V ray=dir(a)*reach;ray.y*=.93f-.123f*variety;
     V q=c+ray+V{11.f*variety,-5.f*variety}*u;
     q=V{round(q.x*dpi),round(q.y*dpi)}/dpi;
     if(w.add(q,dt,n==1?1:(prev-q).len(),0,62)){
-     if(w.arc.laps*sign>0)wrong++;
+     if(w.arc.laps*sign>0||t/period<4.8f)wrong++;
      hits++;first=min(t,first);last=max(t,last);break;
     }
     prev=q;
    }
    total++;
-   if(period<.8f&&abs(w.arc.laps)<Winding::threshold){
-    printf("winding miss %.3fs Hz%d d%d r%.0f variety%d laps%.2f\n",period,hz,sign,r,variety,w.arc.laps);
+   if(period<.8f&&abs(w.completed)<Winding::threshold-.0002f){
+    printf("winding miss %.3fs Hz%d d%d r%.0f variety%d laps%.2f\n",period,hz,sign,r,variety,w.completed);
    }
   }
   printf("winding %.3fs %d/%d triggered at %.2f..%.2fs, wrong %d\n",period,hits,total,first,last,wrong);
@@ -61,7 +61,7 @@ inline void unrelatedQA(){
    }
    V p=rot(v,phase)*radius;
    p.x=round(p.x);p.y=round(p.y);
-   if(w.add(p,1.f/hz,(p-prior).len(),0,62)){if(bad<4)printf("unwanted %d %dHz d%d r%.0f v%d age%.3f laps%.3f\n",mode,hz,d,radius,k,w.arc.age,w.arc.laps);bad++;failures[mode]++;break;}
+   if(w.add(p,1.f/hz,(p-prior).len(),0,62)){if(bad<4)printf("unwanted %d %dHz d%d r%.0f v%d age%.3f laps%.3f\n",mode,hz,d,radius,k,w.arc.age,w.completed);bad++;failures[mode]++;break;}
    prior=p;
   }
   cases++;
@@ -82,7 +82,7 @@ struct TumbleAudit{
  POINT next(){
   if(epoch==0)epoch=seconds();
   clock=seconds()-epoch;
-  float lap=clamp(float(clock-.15)/.589f,0.f,3.77f);
+  float lap=clamp(float(clock-.15)/.589f,0.f,6.1f);
   float a=pi+sign*(tau*lap+.134f*sin(2*tau*lap));
   V v=dir(a)*(1+.133f*sin(1.42f*tau*lap));
   v.y*=.764f;
@@ -90,7 +90,7 @@ struct TumbleAudit{
   return {LONG(round(at.x)),LONG(round(at.y))};
  }
  void present(HDC dc,int w,int h){
-  if(clock>3.96){done=true;return;}
+  if(clock>7.58){done=true;return;}
   BITMAP b{};
   if(!GetObjectW(GetCurrentObject(dc,OBJ_BITMAP),sizeof(b),&b)||!b.bmBits||
      b.bmWidth!=w||b.bmHeight!=h||b.bmWidthBytes!=4*w){faults++;return;}
@@ -125,7 +125,7 @@ inline void tumbleOverlayQA(){
   printf("overlay %d px sign %d: gold in %d/%d frames at %.2f..%.2f s, missing %d, faults %d\n",
    s.size,dir,audit.shown,audit.count,audit.since,audit.until,audit.missing,audit.faults);
   require(audit.done&&!audit.missing&&!audit.faults&&audit.shown>17&&
-      audit.since>.85&&audit.until<3.53&&audit.until-audit.since>1.0,"desktop tumble not clearly visible");
+      audit.since>3.1&&audit.until<7.25&&audit.until-audit.since>1.0,"desktop tumble not clearly visible");
  }
 }
 inline void twoWaysQA(){
@@ -139,11 +139,11 @@ inline void twoWaysQA(){
   g.fill(around(point,77,84),little?0x202126:themes[id].paper);
   V c=point+V{0,.12f*size};
   auto target=[&](float t){
-   V r=dir(pi+tau*side*min(t/.61f,2.f))*(size*.69f);
+   V r=dir(pi+tau*side*min(t/.61f,5.09f))*(size*.69f);
    r.y*=.74f;return c+r;
   };
   m.reset(target(0));
-  for(int j=1;j<=118;j++)m.advance(target(j/60.f),1.f/60);
+  for(int j=1;j<=336;j++)m.advance(target(j/60.f),1.f/60);
   require(m.dizzy.down>.99f&&m.dizzy.side*side<0,"incomplete mirrored fall");
   m.paint(g);
  }
@@ -153,7 +153,7 @@ inline void twoWaysQA(){
 // expression so a static thumbnail still shows the concealed response.
 inline void tumbleReel(bool audit){
  constexpr float scale=1.5f;
- constexpr int cycle=234,lead=96,steps=2;
+ constexpr int cycle=370,lead=252,steps=2;
  if(!audit)_setmode(_fileno(stdout),_O_BINARY);
  Paint g;Surface s;s.create(g,672,372);
  Pet m;m.cfg.theme=Turtle;m.cfg.size=119;m.screen=rect(0,0,448,248);
@@ -187,10 +187,10 @@ inline void tumbleReel(bool audit){
   auto& d=m.dizzy;
   float t=float((f+lead)%cycle)/50.f;
   auto caption=d.active()?(d.age<.15f?L"原地打转":d.age<1.53f?L"转晕了":L"慢慢起身"):
-       (t<1.34f?L"快速绕圈":L"恢复跟随");
+       (t<2.68f?L"快速绕圈":L"恢复跟随");
   g.fill(rect(355,11,80,24),White,.72f,12);
   g.text(caption,{395,22.6f},12.2f,c.deep,1,Paint::Title,.5f);
-  g.text(L"松开鼠标按键，绕着伙伴朝同一方向快速画两圈",{224,226},12.3f,c.deep,.89f,Paint::Medium,.5f);
+  g.text(L"松开鼠标按键，绕着伙伴朝同一方向快速画五圈",{224,226},12.3f,c.deep,.89f,Paint::Medium,.5f);
   m.paint(g,false,7);
   check(g.end());
   auto b=m.body.outlineBox;
@@ -219,22 +219,22 @@ inline void panelOrbitQA(){
   float caught=0,seen=0;bool gaveUp=false;
   V center{360,184};
   auto path=[&](float time){
-   float a=pi+tau*direction*min(2.f,time/.585f);
+   float a=pi+tau*direction*min(5.12f,time/.585f);
    V q=center+dir(a)*r;
    return V{round(q.x),round(q.y)};
   };
   u.point(path(0));u.tick(.04f);
-  for(int i=1;i<4.16f*hz;i++){
+  for(int i=1;i<7.95f*hz;i++){
    float t=float(i)/hz;
    V p=path(t);
-   if(t>1.34f)p={-999,-999};
+   if(t>3.12f)p={-999,-999};
    u.point(p);
    u.tick(1.f/hz);
    if(u.live())require(u.pet.tip.x==p.x&&u.pet.tip.y==p.y,"panel cursor lag");
-   if(t<1.17f&&!u.live())touched++;
+   if(t<2.98f&&!u.live())touched++;
    if(u.pet.dizzy.active()&&caught<=0)caught=t;
    if(u.pet.dizzy.down>.90f&&u.liveEase>.985f)seen+=1.f/hz;
-   if(t>1.34f&&u.live())gaveUp=true;
+   if(t>3.12f&&u.live())gaveUp=true;
   }
   if(caught>0)falls++;
   if(seen>1.02f)visible++;
@@ -265,7 +265,7 @@ inline void demoQA(){
   require(u.playing&&!u.live(),"demo button failed");
   float visible=0,stars=0,rotation=0;
   bool fell=false,awake=false;
-  for(int j=1;j<int(hz*4.85f);j++){
+  for(int j=1;j<int(hz*7.54f);j++){
    float sec=float(j)/hz;
    if(j==hz/2)u.point({-999,-999});
    if(j==hz)u.point({360,184});
@@ -278,11 +278,11 @@ inline void demoQA(){
     if(d.lights>.8f&&u.pet.cfg.effects)stars+=1.f/hz;
     if(fell&&!d.active())awake=true;
     if(d.down<.12f&&!fell)rotation+=wrap(u.pet.view.yaw-prior);
-    if((hz==60&&j==113)||(id==Turtle&&hz==144&&j==252))draw(L"drop"+std::to_wstring(id)+L"-"+std::to_wstring(hz));
+    if((hz==60&&j==303)||(id==Turtle&&hz==144&&j==728))draw(L"drop"+std::to_wstring(id)+L"-"+std::to_wstring(hz));
    }
   }
   if(fell)hit++;if(awake)recover++;plays++;
-  require(visible>1.f&&awake&&abs(rotation)>tau*.95f&&stars>=(initial.effects?1.03f:0.f),"missing or too short demo");
+  require(visible>1.f&&awake&&abs(rotation)>tau*5.6f&&stars>=(initial.effects?1.03f:0.f),"missing or too short demo");
   require(!u.playing&&u.live()&&u.pet.cfg.size==initial.size&&u.pet.id==id,"preview control did not return");
   require(u.cfg.keep==initial.keep&&u.cfg.power==initial.power&&u.cfg.size==initial.size&&u.cfg.effects==initial.effects,"demo altered user settings");
   u.act(ShowDizzy);u.tick(.06f);u.act(ShowDizzy);
@@ -304,7 +304,7 @@ inline void freehandQA(){
    V c{520,360};
    float init=variety*.9f;
    auto position=[&](float t){
-    float u=min(t/period,2.26f);
+    float u=min(t/period,5.32f);
     float a=init+sign*(u*tau+.22f*sin(tau*2*u)+.098f*sin(tau*3.1f*u));
     float reach=r*(1+(variety+1)*(.055f*sin(tau*1.76f*u)+.018f*sin(tau*3.42f*u)));
     V ray=dir(a)*reach;ray.y*=.93f-.123f*variety;
@@ -316,7 +316,7 @@ inline void freehandQA(){
    float seen=0,delay=-1;
    V lastMove=p.anchor;
    int n=0;
-   while(t<2.26f*period+2.52f){
+   while(t<5.32f*period+4.42f){
     dt=(1+.19f*sin(n*1.715f))/hz;t+=dt;n++;
     V q=position(t);
     p.advance(q,dt);

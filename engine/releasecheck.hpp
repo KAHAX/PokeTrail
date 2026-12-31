@@ -1,0 +1,153 @@
+#pragma once
+#include "qa.hpp"
+#include "update.hpp"
+namespace trail {
+
+inline void thresholdQA(){
+ int miss=0,early=0,n=0;
+ float first=99,last=0;
+ for(int hz:{30,60,120,144,165,240}) for(int d:{-1,1})
+ for(float period:{.247f,.369f,.48f,.685f,.76f})
+ for(float k:{.0f,.312f,.714f,1.553f,3.14f})
+ for(float squeeze:{.64f,1.0f}){
+  Winding w;V prev=dir(k)*53;prev.y*=squeeze;w.seed(prev);float t=0,hit=0;
+  for(int i=1;i<=int(ceil(5.2f*period*hz));i++){
+   t=float(i)/hz;float lap=t/period;
+   if(lap>5)lap=5;
+   V p=dir(k+d*lap*tau)*53;p.y*=squeeze;
+   if(w.add(p,1.f/hz,(p-prev).len(),0,52)){
+    first=min(first,lap);last=max(last,lap);hit=lap;break;
+   }
+   prev=p;
+  }
+  if(hit<4.9998f&&hit>0){if(early++<5)printf("early %.5f hz%d d%d %.3f phase%.3f y%.2f\n",hit,hz,d,period,k,squeeze);}
+  if(!hit){if(miss++<6)printf("miss %.6f hz%d d%d %.3f phase%.3f y%.2f\n",w.completed,hz,d,period,k,squeeze);}
+  n++;
+ }
+ printf("exact 5: miss %d early %d total %d first %.6f last %.6f\n",miss,early,n,first,last);
+ require(!miss&&!early,"five full consecutive turns");
+}
+inline void sustainedQA(){
+ for(int hz:{60,144,240})for(int side:{-1,1})for(int type=0;type<5;type++){
+  Winding winding;
+  V prev{43,0};winding.seed(prev);
+  for(int i=1;i<hz*4;i++){
+   float t=i/float(hz),lap=t/.5f;
+   if(type==0)lap=min(4.97f,lap);
+   if(type==1)lap=3-abs(min(lap,6.f)-3.f);
+   if(type==2)lap=min(lap,3.f)+clamp(lap-3.6f,0.f,3.f);
+   if(type==3)lap=min(lap,2.f);
+   if(type==4)lap=min(4.f,lap)+clamp(lap-4.66f,0.f,2.f);
+   V p=dir(lap*tau*side)*43.f;
+   require(!winding.add(p,1.f/hz,(p-prev).len(),0,56),"interrupted or short turn");
+   prev=p;
+  }
+ }
+ int cases=0;
+ float least=10,most=0,reverse=0;
+ for(int id=0;id<Count;id++)for(int hz:{60,144})for(int side:{-1,1})for(float offset:{0.f,1.3f,3.22f}){
+  Pet pet;pet.cfg.theme=id;pet.cfg.size=56;
+  V center{427,302};
+  auto pointer=[&](float lap){return center+dir(offset+side*lap*tau)*36.f;};
+  pet.reset(pointer(0));float after=0,sway=0;bool fell=false;
+  for(int j=1;j<=int(hz*6.65f);j++){
+   float lap=min(5.f,j/(.43f*hz));V p=pointer(lap);
+   float prior=pet.path.yaw.a;
+   pet.advance(p,1.f/hz);
+   require((pet.tip-p).len2()==0,"dizzy moved the hotspot");
+   auto& d=pet.dizzy;
+   if(!d.active())continue;
+   require(lap>=4.9998f&&d.side==-side,"early or reversed turn");
+   if(d.age<-Dizzy::stagger){
+    float delta=d.side*wrap(pet.path.yaw.a-prior);
+    after+=delta/tau;reverse=min(reverse,delta);
+   }else if(d.age<0){
+    sway=max(sway,abs(pet.view.roll));
+    require(abs(pet.view.fall)<.001f,"fell before staggering");
+   }
+   fell|=d.down>.97f;
+  }
+  require(after>.995f&&after<2.005f&&sway>.13f&&fell&&!pet.dizzy.active(),"coast, stagger or stand up");
+  least=min(least,after);most=max(most,after);cases++;
+ }
+ printf("coast %d cases, %.3f..%.3f additional turns, reverse %.6f rad\n",cases,least,most,reverse);
+ require(reverse>-.0002f,"backwards during spin");
+}
+inline void spacingQA(){
+ int n=0;
+ float error=0,run=100;
+ for(int id=0;id<Count;id++)for(int hz:{60,144})for(int px:{32,62,112})for(int extra:{8,16,MaxDistance}){
+  Pet baseline,spaced;
+  baseline.cfg.theme=spaced.cfg.theme=id;
+  baseline.cfg.size=spaced.cfg.size=px;
+  spaced.cfg.distance=extra;
+  V p{800,520};float dt=1.f/hz;
+  baseline.reset(p);spaced.reset(p);
+  for(int i=0;i<hz;i++){baseline.advance(p,dt);spaced.advance(p,dt);}
+  error=max(error,abs(spaced.anchor.x-baseline.anchor.x-extra));
+  for(int i=0;i<hz*2;i++){
+   p.x-=px*2.12f*dt;baseline.advance(p,dt);spaced.advance(p,dt);
+   require((spaced.tip-p).len2()<.0001f,"spacing shifted the hotspot");
+  }
+  run=min(run,(spaced.anchor.x-baseline.anchor.x)/extra);
+  for(int i=0;i<hz*3;i++){baseline.advance(p,dt);spaced.advance(p,dt);}
+  error=max(error,abs(spaced.anchor.x-baseline.anchor.x-extra));
+  spaced.event(Event::Down);
+  for(int i=0;i<hz;i++)spaced.advance(p,dt);
+  require(spaced.spacing.x<.001f,"grab did not retract spacing");
+  spaced.event(Event::Up);spaced.cfg.distance=0;
+  for(int i=0;i<hz*2;i++)spaced.advance(p,dt);
+  require(abs(spaced.path.shift.x-Pursuit::home(id,spaced.aim).x)<.005f,"spacing did not reset");
+  n++;
+ }
+ printf("spacing %d cases, parked max error %.4f px, min gain on run %.3f\n",n,error,run);
+ require(error<.24f&&run>.67f,"incorrect rest or follow gap");
+ Studio u;u.tick(.02f);R box=u.box(DistanceBar);
+ u.press(middle(box),1,false);u.release(middle(box),1);
+ require(u.cfg.distance==12,"spacing centre");
+ u.wheel(1);require(u.cfg.distance==14,"spacing wheel");
+ bool tab=false;for(int j=0;j<24;j++){u.keyboardStep(false);tab|=u.focus==DistanceBar;}
+ require(tab,"keyboard cannot reach distance");
+}
+inline void transientQA(){
+ CursorSample cursor;HCURSOR marker=nullptr;POINT pt{};bool hidden=false;
+ probe::textArea=true;probe::hit=VK_BACK;
+ require(cursor.sample(1,pt,marker,hidden)&&!hidden,"text start");
+ auto saved=marker;
+ probe::misses=160;
+ for(int i=0;i<160;i++){
+  probe::mouseX+=1;
+  require(cursor.sample(1+(i+1)/144.,pt,marker,hidden)&&hidden&&marker==saved&&pt.x==probe::mouseX,"typing lost shape or position");
+ }
+ probe::hit=0;probe::textArea=false;probe::suppressed=true;
+ require(!cursor.sample(2.2,pt,marker,hidden),"touch suppression ignored");
+ probe::suppressed=false;
+ require(cursor.sample(2.21,pt,marker,hidden)&&!hidden&&marker!=saved,"arrow lost after suppression");
+ Letter form;
+ for(int n=0;n<400;n++)form.advance(n%2?Pin::Beam:Pin::Dot,1/120.f);
+ require(form.u==0,"unstable OCR sample morphed the dot");
+ for(int n=0;n<48;n++)form.advance(Pin::Beam,1/120.f);
+ require(form.u==1&&form.form==Pin::Beam,"stable text failed to morph");
+ for(int n=0;n<400;n++)form.advance(n%2?Pin::Beam:Pin::Dot,1/120.f);
+ require(form.u==1,"unstable OCR sample collapsed text beam");
+ printf("typing 160 hidden samples, suppression, 800 alternating text/arrow frames\n");
+}
+inline void versionQA(){
+ using namespace releases;
+ require(parse("2.1.0\n",6)==current&&parse("2.1.1\r\n",7)>current&&parse("2.0.99",6)<current,"update ordering");
+ for(auto s:{"","<html>","v2.2.0","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.1.2 https://example.invalid"})
+  require(!parse(s,strlen(s)),"invalid version accepted");
+ Studio u;int clicked=0;u.onUpdate=[&](){clicked++;};
+ for(bool dark:{false,true}){
+  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.1.1",5)):L"";
+  u.tick(.02f);V point=middle(u.box(CheckUpdate));u.press(point,1,false);u.release(point,1);
+  Paint g;Surface surf;surf.create(g,720,634);g.begin();u.render(g);check(g.end());
+  snap(dark?L"../checks/update-ready.png":L"../checks/update-idle.png",surf);
+ }
+ require(clicked==2,"update entry unreachable");
+ Studio guide;guide.cfg.distance=12;guide.active=guide.login=true;guide.tick(.02f);
+ Paint g;Surface panel;panel.create(g,1440,1268);g.begin(2);guide.render(g);check(g.end());
+ snap(L"../checks/windows-guide.png",panel);
+ printf("version parser and both update controls passed\n");
+}
+}
