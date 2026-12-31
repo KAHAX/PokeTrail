@@ -31,13 +31,13 @@ struct LiveScene {
  void input(int event,float amount,float x,float y){
   if(event>=0&&event<=6)pet.eventAt(Event(event),clamp(amount,-6.f,6.f),{x,y});
  }
- void frame(V p,float dt,R desktop,int flags,int pointer,float size,float power,float scale){
+ void frame(V p,float dt,R desktop,int flags,int pointer,float size,float power,float scale,bool externalCursor=false,bool inverseCursor=false){
   auto& cfg=pet.cfg;
   cfg.outline=flags&1;cfg.effects=flags&2;cfg.nap=flags&4;cfg.keep=flags&8;
   cfg.size=clamp(int(size),Smallest,Biggest);cfg.power=clamp(int(power),0,100);
   pet.screen=desktop;pointer=clamp(pointer,0,6);
-  pet.advance(p,dt,flags&16,false,false,pointer==1,Pin(pointer));
-  canvas.begin(scale);pet.paint(canvas);
+  pet.advance(p,dt,flags&16,false,false,pointer==1,Pin(pointer),flags&32);
+  canvas.begin(scale);pet.paint(canvas,externalCursor,0,inverseCursor);
  }
 };
 }

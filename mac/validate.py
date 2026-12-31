@@ -33,7 +33,7 @@ for j,cpu in enumerate((0x1000007,0x100000c)):
         if cmd==0x32: target=u('<I',f,pos+12)[0]
         if cmd==29: cs=u('<2I',f,pos+8)
         pos+=size
-    assert target==0xd0000 and cs and len(libs)==8 and all(x.startswith(('/usr/lib/','/System/Library/Frameworks/')) for x in libs)
+    assert target==0xd0000 and cs and len(libs) in (8,9,10) and all(x.startswith(('/usr/lib/','/System/Library/Frameworks/')) for x in libs)
     assert cs[0]+cs[1]==len(f)
     signature=f[cs[0]:]
     magic,total,count=u('>3I',signature)

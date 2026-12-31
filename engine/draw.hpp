@@ -85,7 +85,7 @@ inline void cheekArcs(Paint& g,const Body& body,const View& view,V origin,float 
   g.bolt(bolt,4,CheekFlash::yellow,light,w);
  }
 }
-inline void Pet::paint(Paint& g,bool hardware,int slot){
+inline void Pet::paint(Paint& g,bool hardware,int slot,bool inverseCursor){
  if(!initial||opacity<.002f)return;
  float old=g.opacity;g.opacity*=opacity;
  auto transform=g.transform();V dst=anchor*g.scale+V{transform._31,transform._32};
@@ -181,7 +181,7 @@ inline void Pet::paint(Paint& g,bool hardware,int slot){
  g.opacity=old;
  if(!hardware&&!cfg.keep){
   if(previousLink)contact(g,tip,4.55f,themes[id].accent,1,true);
-  else pointerShape(g,tip,themes[id].accent,letter.form,letter.u);
+  else pointerShape(g,tip,themes[id].accent,letter.form,letter.u,1,inverseCursor);
  }
 }
 }

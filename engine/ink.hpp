@@ -54,7 +54,7 @@ inline void contact(Paint& g,V p,float radius,C accent,float alpha=1,bool link=f
  g.dot(p,radius-.31f,accent,alpha);
  if(link)g.dot(p,1.35f,0x352532,alpha*.86f);
 }
-inline void inkShape(Paint& g,V p,C color,float u,float alpha=1){
+inline void inkShape(Paint& g,V p,C color,float u,float alpha=1,bool inverse=false){
  if(u<.0001f){contact(g,p,3.87f,color,alpha);return;}
  // Stretch a single rounded outline. The middle narrows first and the
  // end caps spread a little later, with a tiny elastic overrun.
@@ -92,13 +92,14 @@ inline void inkShape(Paint& g,V p,C color,float u,float alpha=1){
  float dark=mix(1.10f,.69f,waist),white=mix(1.10f,1.f,waist);
  auto outline=[&](float w,C c,float a){g.shape(full,k,c,a,2.f*w,false,true);};
  outline(dark+white+.32f,0x16141c,.17f*alpha);
- outline(dark+white,White,alpha);
- outline(dark,0x30252d,alpha);
+ float swap=inverse?smooth(0.f,.38f,u):0.f;
+ outline(dark+white,blend(White,0x000000,swap),alpha);
+ outline(dark,blend(0x30252d,0x000000,swap),alpha);
  g.shape(full,k,color,alpha,1,true);
 }
 // Build one closed outline, including the two soft shoulders of each
 // arrowhead. The short stem blooms from a circle and settles elastically.
-inline void edgeShape(Paint& g,V p,C color,Pin kind,float u,float alpha=1){
+inline void edgeShape(Paint& g,V p,C color,Pin kind,float u,float alpha=1,bool inverse=false){
  if(u<.001f){contact(g,p,3.87f,color,alpha);return;}
  const bool four=kind==Pin::Move;
  float shaft=smooth(.01f,.70f,u),wing=smooth(.24f,.84f,u);
@@ -146,12 +147,13 @@ inline void edgeShape(Paint& g,V p,C color,Pin kind,float u,float alpha=1){
  C ink=blend(0x30252d,color,.233f*wing);
  // Preserve the pet's accent through every intermediate shape.
  outline(dark+white+.46f,0x17131b,alpha*.18f);
- outline(dark+white,White,alpha);
- outline(dark,ink,alpha);
+ float swap=inverse?smooth(0.f,.38f,u):0.f;
+ outline(dark+white,blend(White,0x000000,swap),alpha);
+ outline(dark,blend(ink,0x000000,swap),alpha);
  g.shape(full,count,color,alpha,1,true);
 }
-inline void pointerShape(Paint& g,V p,C color,Pin kind,float u,float alpha=1){
- if(resizePin(kind))edgeShape(g,p,color,kind,u,alpha);
- else inkShape(g,p,color,kind==Pin::Beam?u:0,alpha);
+inline void pointerShape(Paint& g,V p,C color,Pin kind,float u,float alpha=1,bool inverse=false){
+ if(resizePin(kind))edgeShape(g,p,color,kind,u,alpha,inverse);
+ else inkShape(g,p,color,kind==Pin::Beam?u:0,alpha,inverse);
 }
 }

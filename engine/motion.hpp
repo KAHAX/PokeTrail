@@ -60,7 +60,7 @@ struct Pet{
  float held=0,rightAge=0,midAge=0,previousAge=10,dblTime=.42f;
  bool down=false,rightDown=false,middleDown=false,dragging=false,previousLink=false,isBusy=false;
  float time=0,idle=0,sinceGlance=6,linkAmount=0,opacity=1,speed=0,pace=0,fast=0;
- float precisionTime=0,clearTime=0;
+ float precisionTime=0,clearTime=0,hoverStill=0;
  Damped detailFade,whip,brace,corner;bool fineFocus=false;
  float gait=0,fly=.32f,press=0,haul=0,hang=0,nap=0;
  float bounceAge=5,lastReverse=5,travel=0,reversed=0,stopTime=1;
@@ -250,7 +250,7 @@ struct Pet{
    }
   }
  }
- void advance(V p,float elapsed,bool link=false,bool precision=false,bool busy=false,bool text=false,Pin edge=Pin::Dot){
+ void advance(V p,float elapsed,bool link=false,bool precision=false,bool busy=false,bool text=false,Pin edge=Pin::Dot,bool hoverFade=false){
   if(!initial||cfg.theme!=id||elapsed>.32f){rebase(p,down);return;}
   V diff=p-tip;
   if(diff.len2()>sq(max(2600.f,currentSize*40))){rebase(p,down);return;}
@@ -274,7 +274,14 @@ struct Pet{
   clearTime=fine?0.f:min(.5f,clearTime+dt);
   if(precisionTime>.142f)fineFocus=true;
   if(clearTime>.121f)fineFocus=false;
-  detailFade.to(fineFocus?(down?.57f:.30f):0.f,19.f,.989f,dt);
+  if(hoverFade) {
+   // Fade the companion after a short stationary hover. The cursor is
+   // painted separately at full opacity, and movement restores the body.
+   hoverStill=still ? min(.6f,hoverStill+dt) : 0.f;
+   detailFade.to(.5f*smooth(.35f,.60f,hoverStill),19.f,.989f,dt);
+  } else {
+   detailFade.to(fineFocus?(down?.57f:.30f):0.f,19.f,.989f,dt);
+  }
   opacity=1-sat(detailFade.x);
   linkAmount=follow(linkAmount,link?1.f:0.f,17,dt);
   anim.age+=dt;if(anim.age>=anim.duration)anim.type=Act::None;
@@ -700,6 +707,6 @@ struct Pet{
   if(cfg.effects)for(auto& s:sparks)include(r,s.p,32);
   return r;
  }
- void paint(Paint& g,bool hardware=false,int slot=0);
+ void paint(Paint& g,bool hardware=false,int slot=0,bool inverseCursor=false);
 };
 }

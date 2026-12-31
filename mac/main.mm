@@ -1,12 +1,96 @@
 #import "draw.h"
+#include "cursor_guard.h"
+#include "element_cursor.h"
 using namespace trail;
 using namespace pt;
+
+#ifndef PT_CROSS
+enum SpecialCursor {
+ SpecialOpenHand=8,SpecialClosedHand,SpecialCrosshair,SpecialForbidden,
+ SpecialZoomIn,SpecialZoomOut,SpecialCopy,SpecialDragLink,SpecialContext,
+ SpecialDisappearing,SpecialVerticalText,SpecialEnd
+};
+// Prefer semantic text/link information when the native image is unknown
+// or a standard cursor. Preserve application-specific special shapes.
+static int resolveCursor(int classified,int semantic,bool hasNative) {
+ if(semantic && classified<SpecialOpenHand)return semantic;
+ if(classified<0)return hasNative ? SpecialEnd : 0;
+ return classified;
+}
+static NSCursor *specialCursor(int type) {
+ switch(type) {
+ case SpecialOpenHand:return [NSCursor openHandCursor];
+ case SpecialClosedHand:return [NSCursor closedHandCursor];
+ case SpecialCrosshair:return [NSCursor crosshairCursor];
+ case SpecialForbidden:return [NSCursor operationNotAllowedCursor];
+ case SpecialCopy:return [NSCursor dragCopyCursor];
+ case SpecialDragLink:return [NSCursor dragLinkCursor];
+ case SpecialContext:return [NSCursor contextualMenuCursor];
+ case SpecialDisappearing:return [NSCursor disappearingItemCursor];
+ case SpecialVerticalText:return [NSCursor IBeamCursorForVerticalLayout];
+ case SpecialZoomIn:if(@available(macOS 15.0,*))return [NSCursor zoomInCursor];break;
+ case SpecialZoomOut:if(@available(macOS 15.0,*))return [NSCursor zoomOutCursor];break;
+ }
+ return nil;
+}
+// Preserve the hotspot and silhouette. Use the partner's accent
+// for the fill and black for the outline of monochrome cursor images.
+static CGImageRef tintedCursor(NSCursor *cursor,C color,CGSize *size,NSPoint *hot) {
+ if(!cursor)return nullptr;
+ NSImage *image=[cursor image];NSSize logical=[image size];
+ if(logical.width<1||logical.height<1||logical.width>128||logical.height>128)return nullptr;
+ NSRect rect=NSMakeRect(0,0,logical.width,logical.height);
+ CGImageRef source=[image CGImageForProposedRect:&rect context:nil hints:nil];
+ if(!source)return nullptr;
+ int w=int(ceil(logical.width*2)),h=int(ceil(logical.height*2));
+ CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
+ if(!space)return nullptr;
+ CGContextRef ctx=CGBitmapContextCreate(nullptr,w,h,8,w*4,space,
+   kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
+ CGColorSpaceRelease(space);
+ if(!ctx)return nullptr;
+ CGContextDrawImage(ctx,CGRectMake(0,0,w,h),source);
+ auto data=(unsigned char*)CGBitmapContextGetData(ctx);
+ if(!data){CGContextRelease(ctx);return nullptr;}
+ for(size_t i=0;i<size_t(w)*h*4;i+=4) {
+  unsigned a=data[i+3];if(!a)continue;
+  // Preserve colored details in application-provided custom cursors.
+  int low=min(int(data[i]),min(int(data[i+1]),int(data[i+2])));
+  int high=max(int(data[i]),max(int(data[i+1]),int(data[i+2])));
+  if(high-low>int(a*.18))continue;
+  double light=(.2126*data[i]+.7152*data[i+1]+.0722*data[i+2])/a;
+  light=clamp(light,0.,1.);
+  for(int j=0;j<3;j++) {
+   int accent=(color>>(16-8*j))&255;
+   double value=accent*light;
+   data[i+j]=(unsigned char)clamp(int(round(value*a/255.)),0,int(a));
+  }
+ }
+ CGImageRef result=CGBitmapContextCreateImage(ctx);
+ CGContextRelease(ctx);
+ *size=CGSizeMake(logical.width,logical.height);*hot=[cursor hotSpot];
+ return result;
+}
+#endif
 
 @interface TrailView:NSView {
 @public
  LiveScene live;
  double tx,ty;
+#ifndef PT_CROSS
+ CGImageRef glyphImage;
+ CGSize glyphSize;
+ NSPoint glyphHot;
+ V glyphPoint;
+ int glyphType,glyphTheme;
+ NSData *glyphSignature;
+ NSPoint glyphSignatureHot;
+ float glyphAmount;
+#endif
 }
+#ifndef PT_CROSS
+-(void)glyph:(int)type native:(NSCursor*)native signature:(NSData*)signature theme:(int)theme point:(V)p dt:(float)dt;
+#endif
 @end
 @implementation TrailView
 -(BOOL)isFlipped{return YES;}
@@ -15,7 +99,42 @@ using namespace pt;
  auto ctx=[[NSGraphicsContext currentContext] CGContext];
  CGContextClearRect(ctx,[self bounds]);
  render(ctx,live.canvas,tx,ty);
+#ifndef PT_CROSS
+ if(glyphImage && glyphAmount>.001f) {
+  CGContextSaveGState(ctx);
+  CGContextTranslateCTM(ctx,tx,ty);
+  CGContextTranslateCTM(ctx,glyphPoint.x,glyphPoint.y);
+  float scale=.35f+.65f*glyphAmount;
+  CGContextScaleCTM(ctx,scale,scale);
+  CGContextSetAlpha(ctx,glyphAmount);
+  // NSCursor hotspots use a top-left origin. Flip the CG image into
+  // the view's flipped coordinate system.
+  CGContextTranslateCTM(ctx,-glyphHot.x,glyphSize.height-glyphHot.y);
+  CGContextScaleCTM(ctx,1,-1);
+  CGContextDrawImage(ctx,CGRectMake(0,0,glyphSize.width,glyphSize.height),glyphImage);
+  CGContextRestoreGState(ctx);
+ }
+#endif
 }
+#ifndef PT_CROSS
+-(void)glyph:(int)type native:(NSCursor*)native signature:(NSData*)signature theme:(int)theme point:(V)p dt:(float)dt {
+ bool want=type>=SpecialOpenHand && type<=SpecialEnd && native && signature;
+ NSPoint hot=native ? [native hotSpot] : NSZeroPoint;
+ bool changed=![glyphSignature isEqualToData:signature] ||
+              abs(glyphSignatureHot.x-hot.x)>.1 || abs(glyphSignatureHot.y-hot.y)>.1;
+ if(want && (changed || theme!=glyphTheme || !glyphImage)) {
+  if(glyphImage)CGImageRelease(glyphImage);
+  // Use the actual cursor supplied by the active application, including
+  // custom shapes that do not appear in the system cursor catalogue.
+  glyphImage=tintedCursor(native,themes[theme].accent,&glyphSize,&glyphHot);
+  glyphType=type;glyphTheme=theme;glyphSignature=signature;glyphSignatureHot=hot;
+ }
+ glyphPoint=p;
+ glyphAmount=clamp(glyphAmount+(want?1.f:-1.f)*dt*7.f,0.f,1.f);
+ if(!want && type!=0)glyphAmount=0;
+}
+-(void)dealloc {if(glyphImage)CGImageRelease(glyphImage);}
+#endif
 @end
 
 @interface Cover:NSView {
@@ -56,14 +175,42 @@ using namespace pt;
 
 // Only public cursor images are compared. No windows or screen contents
 // are sampled. Unknown shapes fall back to a dot.
+// Cursor TIFF encodings can differ between AppKit and WindowServer even
+// when the rendered image is the same. Compare a small premultiplied image
+// as a fallback to byte equality.
+static constexpr int CursorPixels=32*32*4;
+#ifndef PT_CROSS
+static bool cursorPixels(NSImage *image,unsigned char *pixels) {
+ if(!image)return false;
+ memset(pixels,0,CursorPixels);
+ CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
+ if(!space)return false;
+ CGContextRef ctx=CGBitmapContextCreate(pixels,32,32,8,32*4,space,
+    kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
+ CGColorSpaceRelease(space);
+ if(!ctx)return false;
+ NSRect rect=NSMakeRect(0,0,32,32);
+ CGImageRef cg=[image CGImageForProposedRect:&rect context:nil hints:nil];
+ if(cg)CGContextDrawImage(ctx,CGRectMake(0,0,32,32),cg);
+ CGContextRelease(ctx);
+ return cg!=nullptr;
+}
+#else
+static bool cursorPixels(NSImage*,unsigned char*) {return false;}
+#endif
 @interface PinSampler:NSObject {
- NSData* signatures[32];
- NSPoint hotspots[32];
- int kind[32],used;
+ NSData* signatures[64];
+ unsigned char pictures[64][CursorPixels];
+ bool hasPicture[64];
+ NSPoint hotspots[64];
+ int kind[64],used;
  NSData* previous;
+ NSPoint previousSpot;
  int form;
 }
 -(int)sample;
+-(int)classify:(NSCursor*)cursor;
+-(NSData*)signature;
 @end
 @implementation PinSampler
 -(instancetype)init{
@@ -72,15 +219,26 @@ using namespace pt;
   NSCursor* cursors[]={[NSCursor arrowCursor],[NSCursor IBeamCursor],[NSCursor resizeLeftRightCursor],
                        [NSCursor resizeUpDownCursor],[NSCursor pointingHandCursor],[NSCursor openHandCursor],[NSCursor closedHandCursor]};
   auto add=[&](NSCursor* cursor,int shape){
-   if(!cursor||used>=32)return;
-   signatures[used]=[[cursor image] TIFFRepresentation];hotspots[used]=[cursor hotSpot];kind[used++]=shape;
+   if(!cursor||used>=64)return;
+   signatures[used]=[[cursor image] TIFFRepresentation];
+   hasPicture[used]=cursorPixels([cursor image],pictures[used]);
+   hotspots[used]=[cursor hotSpot];kind[used++]=shape;
   };
-  constexpr int shapes[]={0,1,2,3,7,6,6};
+  constexpr int shapes[]={0,1,2,3,7,
+#ifndef PT_CROSS
+   SpecialOpenHand,SpecialClosedHand
+#else
+   6,6
+#endif
+  };
   for(int i=0;i<7;i++)add(cursors[i],shapes[i]);
+#ifndef PT_CROSS
+  for(int k=SpecialOpenHand;k<SpecialEnd;k++)add(specialCursor(k),k);
+#endif
 #if defined(PT_CROSS) || __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
   if([NSCursor respondsToSelector:@selector(frameResizeCursorFromPosition:inDirections:)]){
    constexpr int position[]={1,2,4,8,3,9,6,12},ids[]={3,2,3,2,4,5,5,4};
-   for(int j=0;j<8;j++)for(int z=1;z<=3;z++){
+   for(int j=0;j<int(sizeof(position)/sizeof(position[0]));j++)for(int z=1;z<=3;z++){
 #ifdef PT_CROSS
     add([NSCursor frameResizeCursorFromPosition:position[j] inDirections:z],ids[j]);
 #else
@@ -93,16 +251,49 @@ using namespace pt;
  return self;
 }
 -(int)sample{
- if(![NSCursor respondsToSelector:@selector(currentSystemCursor)])return 0;
- NSCursor* c=[NSCursor currentSystemCursor];if(!c)return 0;
+ if(![NSCursor respondsToSelector:@selector(currentSystemCursor)])return -1;
+ return [self classify:[NSCursor currentSystemCursor]];
+}
+-(NSData*)signature{return previous;}
+-(int)classify:(NSCursor*)c{
+ if(!c)return -1;
  NSPoint spot=[c hotSpot];NSData* bytes=[[c image] TIFFRepresentation];
- if(!bytes)return 0;
- if([previous isEqualToData:bytes])return form;
- previous=bytes;
- form=0;
+ if(!bytes)return -1;
+ if([previous isEqualToData:bytes] && abs(previousSpot.x-spot.x)<.6 && abs(previousSpot.y-spot.y)<.6)return form;
+ previous=bytes;previousSpot=spot;
+ form=-1;
  for(int i=0;i<used;i++){
   if(abs(hotspots[i].x-spot.x)<.6&&abs(hotspots[i].y-spot.y)<.6&&[signatures[i] isEqualToData:bytes]){
    form=kind[i];break;
+  }
+ }
+ if(form<0) {
+  unsigned char pixels[CursorPixels];
+  if(cursorPixels([c image],pixels)) {
+   // Arrow images may be scaled or encoded differently by WindowServer.
+   // Compare normalized geometry and hotspot before treating them as custom.
+   NSSize actualSize=[[c image] size],arrowSize=[[NSCursor arrowCursor].image size];
+   NSPoint arrowHot=[[NSCursor arrowCursor] hotSpot];
+   if(used && hasPicture[0] && actualSize.width>0 && actualSize.height>0 &&
+      arrowSize.width>0 && arrowSize.height>0) {
+    double aspect=actualSize.width/actualSize.height,expected=arrowSize.width/arrowSize.height;
+    double spotError=abs(spot.x/actualSize.width-arrowHot.x/arrowSize.width)+
+                     abs(spot.y/actualSize.height-arrowHot.y/arrowSize.height);
+    double delta=0;
+    for(int j=0;j<CursorPixels;j++)delta+=abs(int(pixels[j])-int(pictures[0][j]));
+    delta/=CursorPixels;
+    if(abs(aspect-expected)<.16 && spotError<.22 && delta<20) return form=0;
+   }
+   double best=1e9,second=1e9;int matched=0;
+   for(int i=1;i<used;i++) {
+    if(!hasPicture[i] || abs(hotspots[i].x-spot.x)>1.5 || abs(hotspots[i].y-spot.y)>1.5)continue;
+    double delta=0;
+    for(int j=0;j<CursorPixels;j++)delta+=abs(int(pixels[j])-int(pictures[i][j]));
+    delta/=CursorPixels;
+    if(delta<best) {if(kind[i]!=matched)second=best;best=delta;matched=kind[i];}
+    else if(kind[i]!=matched && delta<second)second=delta;
+   }
+   if(best<12 && (second-best>3 || best<2))form=matched;
   }
  }
  return form;
@@ -118,12 +309,17 @@ using namespace pt;
  NSMenuItem *names[6],*enableItem,*loginItem;
  NSStatusItem* status;
  PinSampler* sampler;
+ NSCursor *nativeCursor;
+ NSData *nativeSignature;
  NSTimer* timer;
  id globalEvents,localEvents;
  Settings prefs;
+ cursor_guard::Client cursor;
+ BOOL cursorFailed,accessibilityReady;
  BOOL running,hidden,shown,closing;
  int asleep,buttons,sampleValue,refresh;
  double lastTick,lastPose,lastPin,lastMove,lastButton,interval;
+ double cursorVisibleSince,nextCursorRetry,cursorRetryDelay;
  float dpi;
  V lastPoint;
  double lastScreen;
@@ -233,7 +429,8 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [loginItem setState:autoOn?NSControlStateValueOn:NSControlStateValueOff];
  NSString* label=running?@"暂停桌面指针":@"启用桌面指针";
  [use setTitle:label];[enableItem setTitle:label];
- NSString* note=!running?@"点击启用后，伙伴会跟随鼠标。":prefs.keep?@"正在跟随系统指针":!hidden?@"系统保留了原指针，伙伴继续跟随。":@"桌面已启用。关闭窗口后可从菜单栏管理。";
+ NSString* note=!running?@"点击启用后，伙伴会跟随鼠标。":prefs.keep?@"正在跟随系统指针":!hidden?@"后台光标控制不可用，已保留系统指针。":@"桌面已启用。关闭窗口后可从菜单栏管理。";
+ if(running && hidden && !accessibilityReady)note=@"允许辅助功能后，可识别输入框和链接。";
  if([service status]==SMAppServiceStatusRequiresApproval)note=@"请前往系统设置，允许 PokéTrail 在登录时打开。";
  [detail setStringValue:note];portraitView->speciesID=i;
 }
@@ -254,7 +451,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  case 0:prefs.outline=on;break;
  case 1:prefs.effects=on;break;
  case 2:prefs.nap=on;break;
- case 3:prefs.keep=on;[self updatePointer];break;
+ case 3:prefs.keep=on;cursorFailed=NO;nextCursorRetry=0;cursorRetryDelay=0;[self updatePointer];break;
  }
  [self save];[self refill];lastMove=now();
 }
@@ -291,14 +488,30 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 }
 -(void)quit:(id)sender{[[NSApplication sharedApplication]terminate:nil];}
 -(void)releasePointer{
- if(hidden){CGDisplayShowCursor(CGMainDisplayID());hidden=NO;}
+ cursor.stop();hidden=NO;cursorVisibleSince=0;
 }
 -(void)updatePointer{
  if(!running||prefs.keep||asleep||!shown){[self releasePointer];return;}
- if(!hidden)hidden=(CGDisplayHideCursor(CGMainDisplayID())==0);
+ double t=now();
+ if(!hidden && t>=nextCursorRetry){
+  hidden=cursor.start();cursorFailed=!hidden;
+  if(!hidden) {
+   cursorRetryDelay=cursorRetryDelay?min(8.,cursorRetryDelay*2):1.;
+   nextCursorRetry=t+cursorRetryDelay;
+  }
+  if(hidden) {
+   element_cursor::inspector().requestOnce();
+   accessibilityReady=element_cursor::inspector().available();
+  }
+ }
 }
 -(void)applicationDidBecomeActive:(NSNotification*)n{
- if(!overlay)return;[self updatePointer];[self refill];
+ if(!overlay)return;
+ if(hidden)cursor.refresh();
+ [self updatePointer];[self refill];
+}
+-(void)cursorTransition:(NSNotification*)n{
+ if(running && hidden && !prefs.keep && !asleep)cursor.refresh();
 }
 -(void)react:(NSEvent*)event{
  if(!running||asleep||closing)return;
@@ -317,7 +530,8 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   kind=6;amount=clamp(float(step/([event hasPreciseScrollingDeltas]?34.:1.)),-4.f,4.f);break;
  }
  }
- if(kind<0)return;lastMove=now();
+ if(kind<0)return;
+ lastMove=now();
  V p=pointer();
  if(kind<6){
   int flag=1<<(kind/2);bool on=!(kind&1);lastButton=lastMove;
@@ -329,7 +543,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 -(void)begin{
  if(running||closing)return;
  V p=pointer();overlay->live.reset(prefs.theme,p.x,p.y,float(prefs.size));
- buttons=0;sampleValue=0;lastTick=0;lastMove=lastButton=now();running=YES;
+ buttons=0;sampleValue=0;lastTick=0;lastMove=lastButton=now();running=YES;cursorFailed=NO;nextCursorRetry=0;cursorRetryDelay=0;
  NSEventMask mask=(1UL<<NSEventTypeLeftMouseDown)|(1UL<<NSEventTypeLeftMouseUp)|
  (1UL<<NSEventTypeRightMouseDown)|(1UL<<NSEventTypeRightMouseUp)|(1UL<<NSEventTypeOtherMouseDown)|
  (1UL<<NSEventTypeOtherMouseUp)|(1UL<<NSEventTypeScrollWheel);
@@ -391,12 +605,65 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
    buttons=mask;lastMove=t;
   }
   if(t-lastPin>(moved?.035:.18)){
-   sampleValue=prefs.keep?0:[sampler sample];lastPin=t;
-   if(hidden&&CGCursorIsVisible()){[self releasePointer];[self refill];}
+   int classified=0;
+   if(prefs.keep) {nativeCursor=nil;nativeSignature=nil;}
+   else {
+    nativeCursor=[NSCursor respondsToSelector:@selector(currentSystemCursor)] ? [NSCursor currentSystemCursor] : nil;
+    classified=[sampler classify:nativeCursor];
+    nativeSignature=[sampler signature];
+   }
+   int semantic=0;
+#ifndef PT_CROSS
+   sampleValue=resolveCursor(classified,0,nativeCursor!=nil);
+#else
+   sampleValue=max(0,classified);
+#endif
+   if(hidden && !prefs.keep) {
+#ifndef PT_CROSS
+    // NSEvent uses a bottom-left origin. Accessibility uses top-left
+    // coordinates relative to the primary display.
+    float screenHeight=float(CGDisplayBounds(CGMainDisplayID()).size.height);
+    bool ready=element_cursor::inspector().available();
+    if(ready!=bool(accessibilityReady)){accessibilityReady=ready;[self refill];}
+    semantic=element_cursor::inspector().sample(p.x,screenHeight+p.y);
+    sampleValue=resolveCursor(classified,semantic,nativeCursor!=nil);
+#endif
+   }
+   lastPin=t;
+   // AppKit can briefly show its cursor on clicks and focus changes.
+   // Require sustained visibility before restarting the background guard.
+   if(hidden) {
+    bool alive=cursor.alive();
+    bool visible=CGCursorIsVisible();
+    if(visible && !cursorVisibleSince)cursorVisibleSince=t;
+    if(!visible) {
+     cursorVisibleSince=0;
+     if(!cursorRetryDelay)cursorRetryDelay=1.;
+    }
+    if(!alive || (visible && t-cursorVisibleSince>2.0)) {
+     [self releasePointer];cursorFailed=YES;
+     cursorRetryDelay=cursorRetryDelay?min(8.,cursorRetryDelay*1.5):1.;
+     nextCursorRetry=t+cursorRetryDelay;
+     [self refill];
+    }
+   }
+   if(!hidden && !prefs.keep && shown) {
+    [self updatePointer];
+    if(hidden)[self refill];
+   }
   }
-  int options=(prefs.outline?1:0)|(prefs.effects?2:0)|(prefs.nap?4:0)|((prefs.keep||!hidden)?8:0)|(sampleValue==7?16:0);
+  int options=(prefs.outline?1:0)|(prefs.effects?2:0)|(prefs.nap?4:0)|((prefs.keep||!hidden)?8:0)|(sampleValue==7?16:0)|32;
   world.pet.cfg.theme=prefs.theme;
+#ifndef PT_CROSS
+  [overlay glyph:(!hidden || prefs.keep)?-1:sampleValue
+          native:nativeCursor signature:nativeSignature theme:prefs.theme point:p dt:dt];
+  bool external=hidden && !prefs.keep && (sampleValue>=8 || (sampleValue==0 && overlay->glyphAmount>.001f)) && overlay->glyphImage;
+  world.frame(p,dt,monitor,options,sampleValue>=7?0:sampleValue,float(prefs.size),float(prefs.power),dpi,external,true);
+  if(external && overlay->glyphAmount<1)
+   contact(world.canvas,p,3.87f,themes[prefs.theme].accent,1-overlay->glyphAmount);
+#else
   world.frame(p,dt,monitor,options,sampleValue==7?0:sampleValue,float(prefs.size),float(prefs.power),dpi);
+#endif
   int span=int(ceil(max(float(prefs.size),world.pet.currentSize)*5.8f/2))*2+124;
   double x=floor(p.x)-span*.5,y=floor(-p.y)-span*.5;
   overlay->tx=-x;overlay->ty=y+span;
@@ -406,7 +673,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   [overlay setNeedsDisplay:YES];[overlay displayIfNeeded];
   if(!shown){
    [layer orderFrontRegardless];shown=[layer isVisible];
-   if(shown){[self updatePointer];[self refill];}
+   if(shown){cursorFailed=NO;[self updatePointer];[self refill];}
   }
   bool busy=t-lastMove<.94||buttons||world.pet.wheel.active()||world.pet.dizzy.active()||
     world.pet.path.movingHome||world.pet.letter.changing()||world.pet.activeDetail();
@@ -423,6 +690,10 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  if(!pt::load(prefs.theme)){notify(@"无法读取 3D 模型",@"请重新解压整个下载包，将 PokeTrail.app 拖入“应用程序”后打开。");[self quit:nil];return;}
  [self prepareMenu];[self preparePanel];[self prepareLayer];[self refill];
  auto center=[[NSWorkspace sharedWorkspace]notificationCenter];
+#ifndef PT_CROSS
+ [center addObserver:self selector:@selector(cursorTransition:) name:NSWorkspaceDidActivateApplicationNotification object:nil];
+ [center addObserver:self selector:@selector(cursorTransition:) name:NSWorkspaceActiveSpaceDidChangeNotification object:nil];
+#endif
  [center addObserver:self selector:@selector(doze:) name:NSWorkspaceWillSleepNotification object:nil];
  [center addObserver:self selector:@selector(wake:) name:NSWorkspaceDidWakeNotification object:nil];
  [center addObserver:self selector:@selector(suspendUser:) name:NSWorkspaceSessionDidResignActiveNotification object:nil];
@@ -438,8 +709,123 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 }
 @end
 
-int main(){
+#ifndef PT_CROSS
+static int testSpecialCursors() {
+ [NSApplication sharedApplication];
+ PinSampler *sampler=[PinSampler new];
+ int failed=0,passed=0;
+ TrailView *overlay=[[TrailView alloc]initWithFrame:NSMakeRect(0,0,100,100)];
+ for(int k=SpecialOpenHand;k<SpecialEnd;k++) {
+  NSCursor *cursor=specialCursor(k);
+  if(!cursor){printf("SKIP %d unavailable\n",k);continue;}
+  int actual=[sampler classify:cursor];
+  CGSize size{};NSPoint hot{};
+  CGImageRef image=tintedCursor(cursor,0xf6c84a,&size,&hot);
+  NSData *signature=[sampler signature];
+  [overlay glyph:actual native:cursor signature:signature theme:0 point:V{0,0} dt:.2f];
+  bool ok=actual==k && image && overlay->glyphImage && overlay->glyphAmount>0 &&
+          size.width>0 && size.height>0 &&
+          hot.x>=0 && hot.y>=0 && hot.x<=size.width && hot.y<=size.height;
+  printf("%s %d classified=%d size=%.0fx%.0f hotspot=%.1f,%.1f\n",
+         ok?"PASS":"FAIL",k,actual,size.width,size.height,hot.x,hot.y);
+  if(image)CGImageRelease(image);
+  if(ok)passed++;else failed++;
+ }
+ NSImage *custom=[[NSImage alloc]initWithSize:NSMakeSize(17,19)];
+ [custom lockFocus];
+ [[NSColor colorWithCalibratedRed:1 green:.1 blue:.5 alpha:1] setFill];
+ NSRectFill(NSMakeRect(3,4,9,12));
+ [custom unlockFocus];
+ NSCursor *cursor=[[NSCursor alloc]initWithImage:custom hotSpot:NSMakePoint(1,2)];
+ int actual=[sampler classify:cursor];
+ CGSize size{};NSPoint hot{};
+ CGImageRef image=tintedCursor(cursor,0xf6c84a,&size,&hot);
+ bool ok=actual<0 && image && size.width==17 && size.height==19 && hot.x==1 && hot.y==2;
+ printf("%s custom cursor classified=%d hotspot=%.1f,%.1f\n",ok?"PASS":"FAIL",actual,hot.x,hot.y);
+ if(image)CGImageRelease(image);
+ if(ok)passed++;else failed++;
+ bool priority=resolveCursor(-1,1,true)==1 && resolveCursor(0,1,true)==1 &&
+               resolveCursor(-1,7,true)==7 && resolveCursor(SpecialCrosshair,1,true)==SpecialCrosshair &&
+               resolveCursor(-1,0,false)==0 && resolveCursor(-1,0,true)==SpecialEnd &&
+               resolveCursor(0,0,true)==0;
+ NSCursor *arrow=[NSCursor arrowCursor];
+ NSImage *scaled=[[arrow image] copy];
+ NSSize original=[scaled size];
+ [scaled setSize:NSMakeSize(original.width*1.5,original.height*1.5)];
+ NSPoint spot=[arrow hotSpot];
+ NSCursor *largeArrow=[[NSCursor alloc]initWithImage:scaled hotSpot:NSMakePoint(spot.x*1.5,spot.y*1.5)];
+ bool normal=[sampler classify:largeArrow]==0;
+ printf("%s scaled normal arrow stays circular\n",normal?"PASS":"FAIL");
+ if(normal)passed++;else failed++;
+ printf("%s cursor routing and semantic fallback\n",priority?"PASS":"FAIL");
+ if(priority)passed++;else failed++;
+ // Test the image path too, using a white interior and black border.
+ NSImage *sample=[[NSImage alloc]initWithSize:NSMakeSize(20,20)];
+ [sample lockFocus];
+ [[NSColor blackColor]setFill];NSRectFill(NSMakeRect(0,0,20,20));
+ [[NSColor whiteColor]setFill];NSRectFill(NSMakeRect(4,4,12,12));
+ [sample unlockFocus];
+ NSCursor *testCursor=[[NSCursor alloc]initWithImage:sample hotSpot:NSMakePoint(10,10)];
+ CGSize tintSize{};NSPoint tintHot{};
+ CGImageRef tinted=tintedCursor(testCursor,0x44aacc,&tintSize,&tintHot);
+ bool pixels=false;
+ if(tinted) {
+  unsigned char data[20*20*4]={};
+  CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
+  CGContextRef ctx=CGBitmapContextCreate(data,20,20,8,80,space,
+      kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
+  CGColorSpaceRelease(space);
+  if(ctx) {
+   CGContextDrawImage(ctx,CGRectMake(0,0,20,20),tinted);
+   auto center=&data[(10*20+10)*4],border=&data[(1*20+1)*4];
+   pixels=abs(int(center[0])-0x44)<4 && abs(int(center[1])-0xaa)<4 &&
+          abs(int(center[2])-0xcc)<4 && border[0]<4 && border[1]<4 && border[2]<4;
+   CGContextRelease(ctx);
+  }
+  CGImageRelease(tinted);
+ }
+ printf("%s cursor image accent interior and black border\n",pixels?"PASS":"FAIL");
+ if(pixels)passed++;else failed++;
+ Paint paint;
+ constexpr C accent=0x44aacc;
+ paint.begin(1);pointerShape(paint,{0,0},accent,Pin::Dot,0,1,true);
+ bool circle=!paint.ops.empty() && paint.ops.back().color==accent;
+ paint.begin(1);pointerShape(paint,{0,0},accent,Pin::Beam,1,1,true);
+ bool beam=paint.ops.size()>=4 && paint.ops.back().color==accent &&
+           paint.ops[paint.ops.size()-2].color==0;
+ paint.begin(1);pointerShape(paint,{0,0},accent,Pin::Horizontal,1,1,true);
+ bool edge=paint.ops.size()>=4 && paint.ops.back().color==accent &&
+           paint.ops[paint.ops.size()-2].color==0;
+ printf("%s original circle, accent fill and black text and resize outlines\n",circle&&beam&&edge?"PASS":"FAIL");
+ if(circle&&beam&&edge)passed++;else failed++;
+ bool hover=pt::load(0);
+ if(!hover){printf("FAIL hover test model load\n");return 1;}
+ for(int hz:{60,144}) {
+  Pet pet;pet.cfg.theme=0;V p{200,200};pet.reset(p);
+  float dt=1.f/hz;
+  for(int i=0;i<2*hz;i++)pet.advance(p,dt,false,false,false,false,Pin::Dot,true);
+  hover &= abs(pet.opacity-.5f)<.01f;
+  for(int i=0;i<hz;i++){p.x+=2;pet.advance(p,dt,false,false,false,false,Pin::Dot,true);}
+  hover &= pet.opacity>.99f;
+  for(int i=0;i<hz;i++)pet.advance(p,dt,false,false,false,true,Pin::Beam,true);
+  hover &= abs(pet.opacity-.5f)<.01f;
+  pet.event(Event::Down);
+  for(int i=0;i<hz;i++)pet.advance(p,dt,false,false,false,true,Pin::Beam,true);
+  hover &= pet.opacity>.99f;
+ }
+ printf("%s hover opacity and movement recovery\n",hover?"PASS":"FAIL");
+ if(hover)passed++;else failed++;
+ printf("%d passed, %d failed\n",passed,failed);
+ return failed?1:0;
+}
+#endif
+
+int main(int argc,char **argv){
  @autoreleasepool {
+  if(argc==2 && strcmp(argv[1],"--cursor-guard")==0) return cursor_guard::serve();
+#ifndef PT_CROSS
+  if(argc==2 && strcmp(argv[1],"--cursor-glyph-test")==0) return testSpecialCursors();
+#endif
   NSApplication* app=[NSApplication sharedApplication];
   [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
   __attribute__((objc_precise_lifetime)) TrailApp* owner=[TrailApp new];
