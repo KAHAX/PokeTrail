@@ -111,7 +111,8 @@ int wmain(int argc,wchar_t** argv){
  try{
   double t=seconds();library.load();fprintf(stderr,"Load %.1fms\n",(seconds()-t)*1000);
   if(argc>1&&wstring(argv[1])==L"shell")shellCheck();
-  else if(argc>1&&wstring(argv[1])==L"release"){thresholdQA();sustainedQA();spacingQA();transientQA();versionQA();}
+  else if(argc>1&&wstring(argv[1])==L"release"){thresholdQA();sustainedQA();parkingQA();spacingQA();transientQA();versionQA();}
+  else if(argc>1&&wstring(argv[1])==L"parking")parkingQA();
   else if(argc>1&&wstring(argv[1])==L"gap")spacingQA();
   else if(argc>1&&wstring(argv[1])==L"waiting")waitingQA();
   else if(argc>1&&wstring(argv[1])==L"updates")versionQA();

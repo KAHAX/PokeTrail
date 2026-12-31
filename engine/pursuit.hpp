@@ -43,7 +43,7 @@ struct Heading{
 struct Pursuit {
  Heading yaw;
  Chase spring;
- Damped engagement,nod,bank,followThrough,camera,height,restSide,rotor,tug,turnForce;
+ Damped engagement,nod,bank,followThrough,camera,height,restSide,restLift,rotor,tug,turnForce;
  // Stop, observe, then transfer weight around the front support. The
  // turn is interruptible; it never owns or filters the pointer itself.
  static constexpr float pause=.685f;
@@ -90,9 +90,15 @@ struct Pursuit {
   constexpr float value[]={.283f,.276f,.225f,.282f,.181f,.306f};
   return value[id];
  }
+ // Project the resting body above the marker without shifting the ground
+ // used to steer, measure speed, plant the feet or line up a held cursor.
+ static float parkingLift(int id,V side){
+  constexpr float lift[]={.220f,.228f,.242f,.228f,.250f,.174f};
+  return side.y<0?lift[id]:0.f;
+ }
  static V home(int id,V side){
   constexpr float x[]={.50f,.535f,.577f,.508f,.50f,.576f};
-  return {x[id]*side.x,side.y<0?-(rise(id)+.086f):.485f};
+  return {x[id]*side.x,side.y<0?-(rise(id)+.086f+parkingLift(id,side)):.485f};
  }
  static float idleFacing(int id,V side){
   return -(themes[id].standYaw+(id==Karp?6.f:id==Mew?-6.f:0))*rad*side.x;
@@ -102,6 +108,7 @@ struct Pursuit {
   restYaw=yaw.a=idleFacing(id,side);
   shift=home(id,side);shift.x+=side.x*space/size;
   restSide.x=side.y>0?.485f+rise(id)+.086f:0.f;
+  restLift.x=parkingLift(id,side);
   guide=feet=p+V{shift.x,restSide.x}*size;
  }
  // Integrate in physical seconds. No pattern recognition, saved mouse
@@ -154,6 +161,7 @@ struct Pursuit {
    // its bearing while the legs wind down and the ears come to rest.
    attention=max(attention,smooth(.13f,.94f,focus));
    restSide.to(side.y>0?.485f+rise(id)+.086f:0.f,19.f,.96f,h);
+   restLift.to(drag?0.f:parkingLift(id,side)*(1-focus),11.f,1.f,h);
    V destination=mouse+V{rest.x,restSide.x}*size;
    if(!movingHome&&!drag&&stillAge>=pause&&attention>.014f)
     stepAside(id,mouse,destination,size);
@@ -294,7 +302,7 @@ struct Pursuit {
   worldVelocity=(feet-initial)/dt;
   chasing=focus>.13f;
   marching=!chasing&&steps>.23f;
-  shift=(feet-p)/size-V{0,rise(id)-height.x+.086f*(1-cam)};
+  shift=(feet-p)/size-V{0,rise(id)-height.x+.086f*(1-cam)+restLift.x};
  }
 };
 }

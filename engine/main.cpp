@@ -6,7 +6,7 @@
 #include "preferences.hpp"
 
 namespace trail {
-constexpr const wchar_t* appClass=L"PokeTrail.Desktop.2.3.0";
+constexpr const wchar_t* appClass=L"PokeTrail.Desktop.2.3.1";
 constexpr UINT trayMessage=WM_APP+28,restoreMessage=WM_APP+30;
 constexpr UINT_PTR updateTimer=51,pollTimer=52;
 constexpr int hotID=517;
@@ -40,7 +40,7 @@ class App {
  float scale=1;
  bool tray=false,closing=false,tracked=false,dirty=false;
  int announced=0;
- bool manualCheck=false;
+ bool manualCheck=false,resumingUpdate=false;
  std::shared_ptr<releases::Job> pending;
  bool hasFocus=false,presenting=false;
  UINT taskCreated=0;
@@ -65,13 +65,13 @@ class App {
   ni.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP|NIF_SHOWTIP;ni.uCallbackMessage=trayMessage;
   ni.hIcon=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(101),IMAGE_ICON,
    GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED);
-  wcscpy_s(ni.szTip,u.active?L"PokéTrail 2.3.0 · 桌面指针已启用":L"PokéTrail 2.3.0 · 点击打开伙伴面板");
+  wcscpy_s(ni.szTip,u.active?L"PokéTrail 2.3.1 · 桌面指针已启用":L"PokéTrail 2.3.1 · 点击打开伙伴面板");
   tray=!!Shell_NotifyIconW(NIM_ADD,&ni);
   if(tray){ni.uVersion=NOTIFYICON_VERSION_4;Shell_NotifyIconW(NIM_SETVERSION,&ni);}
  }
  void updateTray(){
   if(!tray)return;
-  wstring text=u.active?L"PokéTrail 2.3.0 · 桌面指针已启用":L"PokéTrail 2.3.0 · 桌面指针已暂停";
+  wstring text=u.active?L"PokéTrail 2.3.1 · 桌面指针已启用":L"PokéTrail 2.3.1 · 桌面指针已暂停";
   if(!u.newer.empty())text+=L" · 新版 "+u.newer+L" 可更新";
   else if(u.hotkeyWorks)text+=L"  "+u.hotkey;
   wcscpy_s(ni.szTip,text.c_str());Shell_NotifyIconW(NIM_MODIFY,&ni);
@@ -85,7 +85,7 @@ class App {
   try{
    pending=std::make_shared<releases::Job>();
    if(release){pending->install=true;pending->release=*release;}
-   u.checking=true;u.download=release?0:-1;next=0;
+   u.latestUntil=0;u.checking=true;u.download=release?0:-1;next=0;
    if(!SetTimer(wnd,pollTimer,80,nullptr))throw std::runtime_error("timer");
    std::thread([job=pending](){job->run();}).detach();
   }catch(...){
@@ -151,7 +151,7 @@ class App {
    announced=version;
   }else{
    u.newer.clear();updateTray();
-   if(manualCheck)u.tell(L"已是最新版本  "+releases::label(releases::current),3.5f);
+   if(manualCheck)u.confirmLatest(seconds());
   }
   manualCheck=false;
  }
@@ -200,7 +200,7 @@ class App {
   if(locks[0].h)return true;
   if(HWND previous=earlierWindow()){
    if(!switchButton||!u.replacing){
-    u.replacing=true;show();u.tell(L"请在面板右下角切换到 2.3.0",3);return false;
+    u.replacing=true;show();u.tell(L"请在面板右下角切换到 2.3.1",3);return false;
    }
    switch(leaveEarlierVersion(previous)){
     case OldExit::Other:u.tell(L"请先退出其他位置的 PokéTrail，再启用新版",5);return false;
@@ -403,9 +403,9 @@ class App {
     if(!IsWindowVisible(wnd))show();
    }else if(u.active&&keep&&!u.cfg.keep)u.tell(L"已启用跟随模式，保留原指针",5);
    else if(u.active&&err==2)u.tell(L"已启用，部分滚动输入可能不可用",5);
-   else if(u.active&&!before)u.tell(L"桌面已启用，可最小化到托盘",2.3f);
+   else if(u.active&&!before&&!resumingUpdate)u.tell(L"桌面已启用，可最小化到托盘",2.3f);
    else if(!u.active&&before)u.tell(L"已暂停，系统指针已还原");
-   updateTray();next=0;return 0;
+   resumingUpdate=false;updateTray();next=0;return 0;
   }
   case WM_QUERYENDSESSION:if(pending){pending->progress.cancel=true;manualCheck=false;}write();desktop.enable(false);return TRUE;
   case WM_ENDSESSION:if(w){desktop.shutdown();write();}return 0;
@@ -438,12 +438,12 @@ public:
   POINT p={};GetCursorPos(&p);auto monitor=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
   MONITORINFO info{sizeof(info)};GetMonitorInfoW(monitor,&info);auto r=info.rcWork;
   displayHz=monitorHz(monitor);scale=windowScale(monitor);int w=int(round(W*scale)),h=int(round(H*scale));
-  HWND hwnd=CreateWindowExW(WS_EX_APPWINDOW,appClass,L"PokéTrail 2.3.0 · 宝可梦 3D 指针",WS_POPUP|WS_MINIMIZEBOX|WS_SYSMENU,
+  HWND hwnd=CreateWindowExW(WS_EX_APPWINDOW,appClass,L"PokéTrail 2.3.1 · 宝可梦 3D 指针",WS_POPUP|WS_MINIMIZEBOX|WS_SYSMENU,
      (r.left+r.right-w)/2,(r.top+r.bottom-h)/2,w,h,nullptr,nullptr,instance,this);
   if(!hwnd)return 2;
   desktop.configure(u.cfg);desktop.start(hwnd);
   if(resume){
-   if(WaitForSingleObject(resume->active,0)==WAIT_OBJECT_0)toggle();
+   if(WaitForSingleObject(resume->active,0)==WAIT_OBJECT_0){toggle();resumingUpdate=desktop.requested();}
    if(rollback||!tray||WaitForSingleObject(resume->visible,0)==WAIT_OBJECT_0){
     show();render();
     if(errors&&!rollback){DestroyWindow(wnd);return 2;}
@@ -507,7 +507,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,LPWSTR,int){
  }
  bool atLogin=a&&count==2&&!wcscmp(a[1],LoginLink::flag);
  if(a)LocalFree(a);
- Handle one(CreateMutexW(nullptr,TRUE,L"Local\\PokeTrail.Desktop.2.3.0"));
+ Handle one(CreateMutexW(nullptr,TRUE,L"Local\\PokeTrail.Desktop.2.3.1"));
  if(one.h&&GetLastError()==ERROR_ALREADY_EXISTS){
   if(atLogin||resumed)return 0;
   HWND old=FindWindowW(appClass,nullptr);

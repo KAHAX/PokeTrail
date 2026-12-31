@@ -81,6 +81,36 @@ inline void sustainedQA(){
  printf("coast %d cases, %.3f..%.3f additional turns, reverse %.6f rad\n",cases,least,most,reverse);
  require(reverse>-.0002f,"backwards during spin");
 }
+inline void parkingQA(){
+ int scenarios=0;
+ float low=100,high=0;
+ for(int id=0;id<Count;id++)for(int size:{32,50,112})for(int hz:{30,120,240}){
+  float dt=1.f/hz;
+  Pet p;p.cfg.theme=id;p.cfg.size=size;p.screen=rect(-900,-500,1700,1000);
+  V dot{-45,40};
+  p.reset(dot);
+  require(p.anchor.x>dot.x&&p.anchor.y<dot.y-.42f*size,"initial parking position");
+  for(int j=0;j<hz;++j){dot.x+=size*4.f*dt;p.advance(dot,dt);}
+  for(int j=0;j<3*hz;++j)p.advance(dot,dt);
+  auto home=Pursuit::home(id,{1,-1});
+  float up=(dot.y-p.anchor.y)/size;
+  low=min(low,up);high=max(high,up);
+  require(up>.43f&&up<.75f&&p.anchor.x>dot.x+.43f*size,"rest was not above and right");
+  require((p.path.offset()-home).len()<.003f,"parking drift after the last step");
+  if(size==50&&hz==120){
+   for(int j=0;j<10*hz;j++)p.advance(dot,dt);
+   require(p.nap>.5f&&p.anchor.y<dot.y-.35f*size,"nap returned to the baseline");
+  }
+  for(V at:{V{795,-475},V{795,400},V{-800,-475},dot}){
+   for(int j=0;j<hz*3;j++)p.advance(at,dt);
+   require((p.tip-at).len2()==0,"parking moved the hotspot");
+   require((at.x>780?p.anchor.x<at.x:p.anchor.x>at.x)&&
+           (at.y<-450?p.anchor.y>at.y:p.anchor.y<at.y),"resting side at monitor edge");
+   scenarios++;
+  }
+ }
+ printf("PASS %d return and corner cases, idle height %.2f..%.2f diameters above the dot\n",scenarios,low,high);
+}
 inline void spacingQA(){
  int n=0;
  float error=0,run=100;
@@ -182,18 +212,30 @@ inline void transientQA(){
 }
 inline void versionQA(){
  using namespace releases;
- require(parse("2.3.0\n",6)==current&&parse("2.2.1",5)<current&&parse("2.3.1\r\n",7)>current&&parse("2.2.0",5)<current&&parse("2.1.1",5)<current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
- for(auto s:{"","<html>","v2.2.1","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.3.1 https://example.invalid"})
+ require(parse("2.3.1\n",6)==current&&parse("2.3.0",5)<current&&parse("2.2.1",5)<current&&parse("2.3.2\r\n",7)>current&&parse("2.2.0",5)<current&&parse("2.1.1",5)<current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
+ for(auto s:{"","<html>","v2.2.1","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.3.2 https://example.invalid"})
   require(!parse(s,strlen(s)),"invalid version accepted");
  Studio u;int clicked=0;u.onUpdate=[&](){clicked++;};
  for(bool dark:{false,true}){
-  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.3.1",5)):L"";
+  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.3.2",5)):L"";
   u.tick(.02f);V point=middle(u.box(CheckUpdate));u.press(point,1,false);u.release(point,1);
   Paint g;Surface surf;surf.create(g,720,634);g.begin();u.render(g);check(g.end());
   snap(dark?L"../checks/update-ready.png":L"../checks/update-idle.png",surf);
  }
  require(clicked==2,"update entry unreachable");
- u.checking=true;u.download=64;u.newer=L"2.3.1";
+ u.newer.clear();u.confirmLatest(20.);
+ require(u.updateLabel(20.)==L"已是最新版本"&&u.updateLabel(22.59)==L"已是最新版本","latest confirmation missing");
+ require(u.updateLabel(22.61)==L"检查并更新","latest confirmation did not reset");
+ u.confirmLatest(22.3);require(u.latestVisible(23.),"repeat check did not restart confirmation");
+ u.checking=true;require(u.updateLabel(23.)==L"检查中…","confirmation hid recheck");
+ u.checking=false;u.newer=L"2.3.2";require(u.updateLabel(23.)==L"一键更新 2.3.2","confirmation hid newer release");
+ u.newer.clear();
+ for(bool dark:{false,true}){
+  u.cfg.night=dark;u.confirmLatest(seconds()-.4);
+  Paint frame;Surface sample;sample.create(frame,720,634);frame.begin();u.render(frame);check(frame.end());
+  snap(dark?L"../checks/latest-dark.png":L"../checks/latest-light.png",sample);
+ }
+ u.checking=true;u.download=64;u.newer=L"2.3.2";
  require(u.updateLabel()==L"下载中 64%","download label");
  Paint progress;Surface sample;sample.create(progress,720,634);progress.begin();u.render(progress);check(progress.end());
  snap(L"../checks/update-progress.png",sample);

@@ -6,6 +6,8 @@
 
 网站页脚的「源码」会在新标签页打开本仓库。点击上方「下载桌面端源码 ZIP」或选择 **Code → Download ZIP**，即可获取 Windows 和 macOS 源码、模型、缩略图、构建脚本和说明。要开发网页，请用 Git 克隆完整仓库。此项目是非官方同人作品，请仅在获得相关素材使用许可的范围内使用。
 
+**2.3.1** 伙伴停下后会回到指针右上方，靠近屏幕边缘时会自动换边。手动检查没有新版时，按钮会显示「已是最新版本」，约 2.6 秒后恢复成「检查并更新」。
+
 **2.3.0** 点一次「一键更新」即可下载、校验、替换并重启。保留伙伴、偏好和指针的启用或暂停状态。后台只提醒，离线不影响指针。
 
 **2.2.1** 鼠标移到文字上，伙伴会平滑变淡，移开后自然恢复。可以在面板里关闭「自动透明」。打盹始终开启。加载时圆点自动变成空心圆环，无需点击按钮。Windows 调整了光标形变和置顶逻辑，减少图文混排、退格和切换托盘图标时的闪烁。
@@ -108,14 +110,16 @@ python web/offline.py dist out
 - Windows 在同目录准备替换文件和备份，完成交接后正常退出、还原系统指针。新版初始化失败时尝试换回备份。Mac 先验证压缩包、应用标识、版本及签名，再在同一文件系统交换整个应用包。不能写入时不会请求管理员权限。遇到系统阻止启动时请保留安全设置并查看安装指南。
 - `source\update_check.cmd` 用测试副本检查替换、恢复、取消、文件校验及启用状态，不会操作真实桌面指针。完整仓库中应先生成当前发行包与签名，脚本还会检查两个包的摘要和签名清单每个字节的篡改与截断。
 
-### 2.3.0 回归检查
+### 2.3.1 回归检查
 
-在 Windows 项目根目录运行以下命令。release 覆盖 3、4、5 圈随机阈值、停顿和反向、旋转与倒地的衔接、伙伴间距、全屏编辑中临时隐藏指针、切换窗口与锁定鼠标、Mac 光标采样和版本比较。waiting 验证等待圆环的形变、空心中心、伙伴的张望、两种加载光标的切换与回退。morph 逐帧比较指针区域以外的像素。flicker 覆盖旧偏好迁移、自动透明开关、打盹、文字切换、托盘弹窗与图标切换。resize 检查实际绘制的颜色与过渡，recovery 验证十种系统光标的恢复，测试使用私有光标。正式站发布后再运行 feed 核对线上版本号。
+在 Windows 项目根目录运行以下命令。parking 检查不同尺寸、刷新率和多屏边界下六只伙伴的停靠位置。updates 检查按钮反馈、提示超时及版本比较。release 覆盖 3、4、5 圈随机阈值、停顿和反向、旋转与倒地的衔接、伙伴间距、全屏编辑中临时隐藏指针、切换窗口与锁定鼠标、Mac 光标采样和版本比较。waiting 验证等待圆环的形变、空心中心、伙伴的张望、两种加载光标的切换与回退。morph 逐帧比较指针区域以外的像素。flicker 覆盖旧偏好迁移、自动透明开关、打盹、文字切换、托盘弹窗与图标切换。resize 检查实际绘制的颜色与过渡，recovery 验证十种系统光标的恢复，测试使用私有光标。正式站发布后再运行 feed 核对线上版本号。
 
 ~~~powershell
 .\engine\build.cmd test
 Push-Location engine
 ..\bin\test.exe release
+..\bin\test.exe parking
+..\bin\test.exe updates
 ..\bin\test.exe waiting
 ..\bin\test.exe flicker
 ..\bin\test.exe morph
@@ -208,8 +212,8 @@ foreach ($test in 'recovery','shell','sides','sparks','latch','boundary','held',
 .\check_login.cmd
 ..\source\switch_check.cmd
 ..\source\startup_check.cmd (Resolve-Path -LiteralPath ..\release\PokeTrail.exe).Path
-python encode.py ..\checks\PokeTrail-2.3.0.mp4 feature
-python encode.py ..\checks\PokeTrail-2.3.0.gif focus
+python encode.py ..\checks\PokeTrail-2.3.1.mp4 feature
+python encode.py ..\checks\PokeTrail-2.3.1.gif focus
 python encode.py ..\checks\PokeTrail-tumble.gif tumble
 python encode.py ..\checks\PokeTrail.gif
 python encode.py ..\checks\PokeTrail.mp4

@@ -49,11 +49,18 @@ struct Studio{
  wstring newer;
  bool checking=false;
  int download=-1;
- wstring updateLabel()const{
+ // Use monotonic time rather than frame counts. The notice must expire
+ // even if the panel is minimized or the computer has a low refresh rate.
+ static constexpr double confirmationSeconds=2.6;
+ double latestUntil=0;
+ void confirmLatest(double now){latestUntil=now+confirmationSeconds;}
+ bool latestVisible(double now)const{return !checking&&download<0&&newer.empty()&&now<latestUntil;}
+ wstring updateLabel(double now=seconds())const{
   if(download>100)return L"准备重启…";
   if(download==100)return L"校验中…";
   if(download>=0)return L"下载中 "+std::to_wstring(download)+L"%";
   if(checking)return L"检查中…";
+  if(latestVisible(now))return L"已是最新版本";
   return newer.empty()?L"检查并更新":L"一键更新 "+newer;
  }
  std::function<void()> onSwitch,onChange,onLogin,onUpdate;
@@ -297,17 +304,26 @@ struct Studio{
  void title(Paint& g,const Palette& c){
   ball(g,{37,28},12.6f,c.ink,0xff5347,cfg.night?0x383c44:White);
   g.text(L"PokéTrail",{60,27.5f},19.3f,c.ink,1,Paint::Roman);
-  g.text(L"2.3.0",{151,29.1f},12,c.muted,1,Paint::Number);
+  g.text(L"2.3.1",{151,29.1f},12,c.muted,1,Paint::Number);
   {
    R r=box(CheckUpdate);V b=middle(r);bool hot=hover==CheckUpdate;
-   if(hot||!newer.empty())g.fill(r,hot?c.track:c.cell,1,16);
+   double now=seconds();
+   bool latest=latestVisible(now);
+   float remaining=float(latestUntil-now);
+   float glow=latest?smooth(0.f,.14f,float(confirmationSeconds)-remaining)*smooth(0.f,.22f,remaining):0;
+   if(hot||!newer.empty()||latest){
+    C base=hot?c.track:latest?c.bg:c.cell;
+    g.fill(r,blend(base,cfg.night?0x193f35:0xe1f6eb,glow),1,16);
+   }
    if(!newer.empty()&&download<0)g.dot({r.left+14,b.y},3.5f,0x2bb778);
    if(download>=0&&download<=100){
     g.fill(rect(r.left+17,r.bottom-5,111,2),c.track,1,1);
     if(download)g.fill(rect(r.left+17,r.bottom-5,1.11f*download,2),0x2bb778,1,1);
    }
-   wstring label=updateLabel();
-   g.text(label,{b.x+(newer.empty()||download>=0?0.f:4.f),b.y-(download>=0?1.8f:0.f)},12.4f,hot||!newer.empty()?c.ink:c.gray,1,Paint::Medium,.5f);
+   wstring label=updateLabel(now);
+   C ink=hot||!newer.empty()?c.ink:c.gray;
+   if(latest)ink=blend(ink,cfg.night?0x9fe8c2:0x157349,glow);
+   g.text(label,{b.x+(newer.empty()||download>=0?0.f:4.f),b.y-(download>=0?1.8f:0.f)},12.4f,ink,1,Paint::Medium,.5f);
   }
   {
    R r=box(ShowDizzy);V b=middle(r);

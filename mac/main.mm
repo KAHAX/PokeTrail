@@ -155,7 +155,7 @@ static bool loadingIcon(NSImage* icon,NSPoint spot){
  NSTextField *sizeText,*speedText,*distanceText,*detail;
  NSButton *pets[6],*checks[5],*use,*updateButton;
  NSMenuItem *names[6],*enableItem,*loginItem,*updateItem;
- NSTimer* updateTimer;
+ NSTimer *updateTimer,*latestTimer;
  BOOL checking,manualCheck,hasSymbol,installing;
  NSURLSessionDownloadTask* requestTask;
  NSTimer* downloadTimer;
@@ -205,6 +205,11 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 -(void)updateCaption:(NSString*)title{
  [updateItem setTitle:title];[updateButton setTitle:title];
 }
+-(void)clearLatest:(NSTimer*)notice{
+ if(notice!=latestTimer)return;
+ latestTimer=nil;
+ if(!closing&&!checking&&!installing&&!newer)[self updateCaption:@"检查并更新"];
+}
 -(void)endRequest{
  [downloadTimer invalidate];downloadTimer=nil;requestTask=nil;
 }
@@ -253,6 +258,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 }
 -(void)checkVersion:(id)sender{
  if(closing||checking||installing)return;
+ [latestTimer invalidate];latestTimer=nil;
  checking=YES;
  [self updateCaption:@"检查中…"];
  [self requestUpdate:nil package:releases::Package{}];
@@ -298,7 +304,11 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  }
  manualCheck=NO;
  if(!v)[self updateFailed:data?@"版本信息未通过验证，请稍后重试。":@"请检查网络连接，稍后重试。"];
- else notify(@"已是最新版本",@"PokéTrail 2.3.0");
+ else {
+  [self updateCaption:@"已是最新版本"];
+  latestTimer=[NSTimer timerWithTimeInterval:2.6 target:self selector:@selector(clearLatest:) userInfo:nil repeats:NO];
+  [[NSRunLoop mainRunLoop]addTimer:latestTimer forMode:NSRunLoopCommonModes];
+ }
 }
 -(void)prepareMenu{
  status=[[NSStatusBar systemStatusBar]statusItemWithLength:NSVariableStatusItemLength];
@@ -325,7 +335,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  panel=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,596,492)
   styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
   backing:NSBackingStoreBuffered defer:NO];
- [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.3.0   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
+ [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.3.1   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
  auto base=[panel contentView];
  portraitView=[[Cover alloc]initWithFrame:NSMakeRect(20,289,556,184)];[base addSubview:portraitView];
  auto replay=[NSButton buttonWithTitle:@"转晕彩蛋" target:portraitView action:@selector(preview:)];
@@ -605,13 +615,13 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   if(upgrade::restartFlags&1)[self begin];
   if((upgrade::restartFlags&2)||upgrade::restored)[self show:nil];
   upgrade::marker(upgrade::restartDir,@"started");
-  [self updateCaption:upgrade::restored?@"已恢复原版本":@"已更新至 2.3.0"];
+  [self updateCaption:upgrade::restored?@"已恢复原版本":@"已更新至 2.3.1"];
   if(upgrade::restored)notify(@"未能启用新版",@"已恢复之前的 PokéTrail。请检查应用程序文件夹的权限或系统提示。");
  }else if([d boolForKey:@"enabled"]||[[SMAppService mainAppService]status]==SMAppServiceStatusEnabled)[self begin];
  else [self show:nil];
 }
 -(void)applicationWillTerminate:(NSNotification*)notification{
- closing=YES;[requestTask cancel];[self endRequest];[updateTimer invalidate];updateTimer=nil;[timer invalidate];timer=nil;[self end];
+ closing=YES;[latestTimer invalidate];latestTimer=nil;[requestTask cancel];[self endRequest];[updateTimer invalidate];updateTimer=nil;[timer invalidate];timer=nil;[self end];
  [[[NSWorkspace sharedWorkspace]notificationCenter]removeObserver:self];
 }
 @end
