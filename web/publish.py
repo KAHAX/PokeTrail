@@ -22,13 +22,13 @@ SOURCE = f'PokeTrail-{VERSION}-Source.zip'
 REPOSITORY = 'https://github.com/KAHAX/PokeTrail'
 BINARIES = tuple(f'PokeTrail-{VERSION}-{kind}.zip' for kind in ('Windows', 'macOS'))
 PREVIOUS_SOURCE = 'PokeTrail-2.3.4-Source.zip'
-# Include the six resources and the macOS thumbnails, never the entire checkout.
+# Include desktop resources and the macOS thumbnails, never the entire checkout.
 DESKTOP = (
-    'README.md', 'assets/*.pet', 'checks/posters/mini[0-5].png', 'docs/*.txt',
+    'README.md', 'assets/*.pet', 'checks/posters/mini[0-6].png', 'docs/*.txt',
     'engine/*.cmd', 'engine/*.cpp', 'engine/*.hpp', 'engine/*.rc', 'engine/*.ico',
     'engine/*.manifest', 'engine/*.py', 'mac/*.h', 'mac/*.mm', 'mac/*.sh',
     'mac/*.ps1', 'mac/*.py', 'portable/*.hpp', 'portable/models/*.ptm',
-    'source/*.py', 'source/*.cmd', 'source/*.cpp',
+    'mimikyu/*.py', 'mimikyu/*.cpp', 'source/*.py', 'source/*.cmd', 'source/*.cpp',
 )
 PUBLIC = (
     'index.html', 'style.css', 'site.js', 'art/*.png', 'art/*.svg', 'art/*.ico',
@@ -72,8 +72,8 @@ def make_source(output, tracked):
                 'mac/bundle.py', 'mac/build-cross.ps1', 'mac/validate.py'}
     required.update({'engine/manifest.hpp', 'engine/publisher.hpp', 'engine/install.hpp', 'mac/update.h'})
     required.update(f'assets/{n:03d}.pet' for n in (1, 4, 7, 25, 129, 151))
-    required.update(f'portable/models/{i}.ptm' for i in range(6))
-    required.update(f'checks/posters/mini{i}.png' for i in range(6))
+    required.update(f'portable/models/{i}.ptm' for i in range(7))
+    required.update(f'checks/posters/mini{i}.png' for i in range(7))
     missing = required.difference(rel.as_posix() for rel in files)
     if missing:
         raise ValueError(f'Missing desktop build inputs: {sorted(missing)}')

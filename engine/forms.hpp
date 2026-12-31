@@ -281,6 +281,7 @@ struct Forms{
     PoseEditor k(m);k.kick(j?1:-1);kick[j]=k.q;
    }
   }else m.sample(ball,0,0);
+  if(id==Mimikyu)m.sample(ball,779,0);
   if(id==Turtle)m.sample(ball,281,.39f,1,2);
  }
 };

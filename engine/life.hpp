@@ -53,13 +53,13 @@ struct Mannerisms {
  }
  void apply(View& v,int id,float w)const{
   auto& a=v.detail;
-  constexpr float flick[]={.322f,0,.372f,0,.354f,0};
+  constexpr float flick[]={.322f,0,.372f,0,.354f,0,.354f};
   for(int j=0;j<2;j++){
    a.flick[j]=ears[j].x*w*flick[id];
    a.after[j]=(tips[j].x-.42f*ears[j].x)*w*.22f;
   }
-  const float horizontal[]={.208f,.249f,0,.128f,.121f,.116f};
-  const float vertical[]={.179f,.228f,0,.100f,.098f,.102f};
+  const float horizontal[]={.208f,.249f,0,.128f,.121f,.116f,.121f};
+  const float vertical[]={.179f,.228f,0,.100f,.098f,.102f,.098f};
   for(int j=0;j<7;j++){
    a.curl[j]+=tail[j].x*horizontal[id]*w;
    a.lift[j]+=lift[j].x*vertical[id]*w;

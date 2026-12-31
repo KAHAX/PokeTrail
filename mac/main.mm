@@ -153,8 +153,8 @@ static bool loadingIcon(NSImage* icon,NSPoint spot){
  TrailView* overlay;
  Cover* portraitView;
  NSTextField *sizeText,*speedText,*distanceText,*detail;
- NSButton *pets[6],*checks[5],*use,*updateButton;
- NSMenuItem *names[6],*enableItem,*loginItem,*updateItem,*recordingItem;
+ NSButton *pets[Count],*checks[5],*use,*updateButton;
+ NSMenuItem *names[Count],*enableItem,*loginItem,*updateItem,*recordingItem;
  NSTimer *updateTimer,*latestTimer;
  BOOL checking,manualCheck,hasSymbol,installing;
  NSURLSessionDownloadTask* requestTask;
@@ -344,7 +344,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [replay setFrame:NSMakeRect(470,427,95,29)];[replay setFont:[NSFont systemFontOfSize:12.5]];
  [base addSubview:replay];
  for(int i=0;i<Count;i++){
-  auto b=[[NSButton alloc]initWithFrame:NSMakeRect(18+i*94,193,89,84)];
+  auto b=[[NSButton alloc]initWithFrame:NSMakeRect(18+i*80,193,76,84)];
   [b setBezelStyle:NSBezelStyleRegularSquare];[b setButtonType:NSButtonTypePushOnPushOff];
   [b setImage:portrait(i,49)];[b setImagePosition:NSImageAbove];
   [b setTag:i];[b setTitle:species(i)];[b setTarget:self];[b setAction:@selector(choose:)];
@@ -615,7 +615,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 }
 -(void)applicationDidFinishLaunching:(NSNotification*)notification{
  auto d=[NSUserDefaults standardUserDefaults];
- prefs.theme=clamp(int([d integerForKey:@"species"]),0,5);
+ prefs.theme=clamp(int([d integerForKey:@"species"]),0,Count-1);
  if([d objectForKey:@"size"])prefs.size=clamp(int([d integerForKey:@"size"]),Smallest,Biggest);
  prefs.distance=clamp(int([d integerForKey:@"distance"]),0,MaxDistance);
  if([d objectForKey:@"power"])prefs.power=clamp(int([d integerForKey:@"power"]),0,100);

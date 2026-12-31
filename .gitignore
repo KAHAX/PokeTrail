@@ -36,7 +36,7 @@ secrets.json
 /checks/*
 !/checks/posters/
 /checks/posters/*
-!/checks/posters/mini[0-5].png
+!/checks/posters/mini[0-6].png
 __pycache__/
 .zig-cache/
 zig-out/

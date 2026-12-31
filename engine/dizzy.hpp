@@ -245,7 +245,7 @@ struct Dizzy {
     if(turns.add(dot,dt,diff.len(),p.yaw.v,size)){
      const auto& a=turns.arc;
      laps=turns.target;
-     constexpr float turnOver[]={.054f,.636f,.15f,.102f,.195f,.817f};
+     constexpr float turnOver[]={.054f,.636f,.15f,.102f,.195f,.817f,.195f};
      side=signf(a.laps);heading=-side*(.19f+turnOver[id]);
      // Choose a forward landing bearing for this rig. No last-frame
      // turn back towards the camera when the feet lose their grip.
@@ -296,6 +296,11 @@ struct Dizzy {
  }
  void pose(const Rig& m,Pose& q,int id)const{
   if(!active()||hold<.00001f)return;
+  if(id==Mimikyu){
+   // Only the cloth head collapses. The hidden body stays upright.
+   m.sample(q,778,sat(age/m.clip(778).duration),hold);
+   return;
+  }
   if(id==Karp){
    m.sample(q,0,.24f,down);return;
   }
@@ -371,6 +376,12 @@ struct Dizzy {
   v.tailYaw*=1-h;v.tailLift*=1-h;
   v.roll*=1-h;
   v.stretch*=1-h;
+  if(id==Mimikyu){
+   v.roll=side*(.13f*hit-.07f*rebound+.058f*landed);
+   v.stretch=-.11f*hit+.055f*rebound-.045f*landed;
+   anchor=mix(anchor,spot+V{-.045f*side*landed,.045f*landed}*size,h);
+   return;
+  }
   if(id==Karp){
    // It already lies on a flank. A last reflex flick raises one edge,
    // then weight comes to rest on the curved side of the body.
@@ -380,9 +391,9 @@ struct Dizzy {
    d.slap=mix(d.slap,.79f*sin(age*27.f)*(1-.955f*down),h);
    d.fin+=.83f*load-.43f*hit+.27f*rebound;
   }else{
-   constexpr float towardBack[]={.647f,.878f,.205f,.658f,.652f};
-   constexpr float angle[]={1.715f,2.063f,1.385f,1.793f,1.746f};
-   constexpr float height[]={.344f,.385f,.428f,.361f,.319f};
+   constexpr float towardBack[]={.647f,.878f,.205f,.658f,.652f,.652f,.652f};
+   constexpr float angle[]={1.715f,2.063f,1.385f,1.793f,1.746f,1.746f,1.746f};
+   constexpr float height[]={.344f,.385f,.428f,.361f,.319f,.319f,.319f};
    float x=towardBack[id];
    v.axle={-x,side*sqrt(1-x*x),0};
    v.fall=angle[id]*landed+.103f*load+.071f*hit-
@@ -423,8 +434,8 @@ struct Dizzy {
   offset=contactY.x;
   // Maintain a consistent floor through impact. A small amount of
   // soft tissue compression absorbs the last bit of downward momentum.
-  constexpr float baseline[]={.138f,.151f,.159f,.147f,.188f,.056f};
-  constexpr float shift[]={.136f,.105f,.147f,.132f,.126f,.043f};
+  constexpr float baseline[]={.138f,.151f,.159f,.147f,.188f,.056f,.188f};
+  constexpr float shift[]={.136f,.105f,.147f,.132f,.126f,.043f,.126f};
   float dx=side*(shift[id]*landed+.026f*load+.016f*hit-.014f*brace);
   float dy=baseline[id]+offset+.016f*hit-.012f*rebound+.003f*settle;
   if(id==Mew)dy-=.168f*(1-landed);

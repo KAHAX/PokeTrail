@@ -138,11 +138,11 @@ inline void Pet::paint(Paint& g,bool hardware,int slot){
   float len=min(span*.335f,drawSize()*.066f);
   float stroke=clamp(drawSize()*.021f,1.06f,3.1f);
   for(int j=0;j<2;j++){
-   constexpr float inset[]={.089f,.182f,.103f,.115f,.161f};
+   constexpr float inset[]={.089f,.182f,.103f,.115f,.161f,.161f,.161f};
    V p=placed+mix(eye[j],eye[1-j],inset[id]),f=axis*(j?-len:len),h=f.perp()*.49f;
    // The folded faces are foreshortened. Inset both marks toward
    // the cheek so the far eyelid stays inside the white contour.
-   constexpr V insetFace[]={{.002f,.003f},{.026f,.015f},{.017f,-.033f},{.006f,.039f},{.019f,.011f}};
+   constexpr V insetFace[]={{.002f,.003f},{.026f,.015f},{.017f,-.033f},{.006f,.039f},{.019f,.011f},{},{}};
    p+=V{dizzy.side*insetFace[id].x,insetFace[id].y}*drawSize();
    V a=p-f*.44f-h,b=p+f*.48f,c=p-f*.44f+h;
    g.line(a,b,0x321f33,view.dazed,stroke,true);
@@ -165,7 +165,7 @@ inline void Pet::paint(Paint& g,bool hardware,int slot){
     float a=-dizzy.side*dizzy.age*6.65f+tau*j/3;
     float head=id==Karp?side.x*-.08f:.5f*(body.eye[0].x+body.eye[1].x)/drawSize();
     float left=head*view.dazed;
-    constexpr float clearance[]={.421f,.505f,.467f,.411f,.362f};
+    constexpr float clearance[]={.421f,.505f,.467f,.411f,.362f,.362f,.362f};
     float face=id==Karp?-.561f:.5f*(body.eye[0].y+body.eye[1].y)/drawSize()-clearance[id];
         if(id==Bulb||id==Karp)face=body.outlineBox.top/drawSize()-.115f;
     float h=mix(-.56f,face,dizzy.down);

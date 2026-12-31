@@ -159,8 +159,13 @@ inline C rgb(float r,float g,float b){return (byte(r)<<16)|(byte(g)<<8)|byte(b);
 inline C blend(C a,C b,float f){return rgb(mix(float(a>>16),float(b>>16),f),mix(float((a>>8)&255),float((b>>8)&255),f),mix(float(a&255),float(b&255),f));}
 inline uint32_t pixel(C color,float a=1){a=sat(a);return (uint32_t(byte(a*255))<<24)|rgb((color>>16)*a,((color>>8)&255)*a,(color&255)*a);}
 constexpr C Black=0x111111,White=0xffffff,Yellow=0xffd62c;
-constexpr int Smallest=32,DefaultSize=62,Biggest=112,MaxDistance=35,Count=6;
-enum Species { Pika, Turtle, Bulb, Ember, Mew, Karp };
+constexpr int Smallest=32,DefaultSize=62,Biggest=112,MaxDistance=35;
+#if defined(TRAIL_PORTABLE) && defined(__APPLE__)
+constexpr int Count=7;
+#else
+constexpr int Count=6;
+#endif
+enum Species { Pika, Turtle, Bulb, Ember, Mew, Karp, Mimikyu };
 struct Theme{
  int dex;
  const wchar_t *cn,*en;
@@ -174,6 +179,7 @@ constexpr Theme themes[]={
  {4,L"小火龙",L"Charmander",0xff832d,0xffe3c6,0x91380e,.64f,.297f,37,60,.74f,.465f},
  {151,L"梦幻",L"Mew",0xfa90c0,0xffe1ef,0x9b3b73,.528f,.24f,28,54,1.36f,.75f},
  {129,L"鲤鱼王",L"Magikarp",0xff5740,0xffdcd4,0x9e3024,1.04f,.42f,48,57,.62f,.475f},
+ {778,L"谜拟丘",L"Mimikyu",0xe9a638,0xffefc8,0x614227,.68f,.315f,7,35,.8f,.43f},
 };
 struct Settings{
  int theme=0,size=DefaultSize,power=56;

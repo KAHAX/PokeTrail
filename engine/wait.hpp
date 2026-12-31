@@ -67,8 +67,8 @@ struct Waiting {
  void look(View& view,int id,float weight,float size,float& ground)const{
   if(weight<.001f)return;
   auto& d=view.detail;
-  constexpr float rhythm[]={1.06f,.90f,.86f,.96f,.83f,1.18f};
-  constexpr float head[]={.44f,.48f,.28f,.40f,.47f,.085f};
+  constexpr float rhythm[]={1.06f,.90f,.86f,.96f,.83f,1.18f,.83f};
+  constexpr float head[]={.44f,.48f,.28f,.40f,.47f,.085f,.47f};
   // Look, hold, then check the opposite side. Shoulders and ears trail
   // the gaze. The second cycle mirrors the first without a phase seam.
   float t=age*rhythm[id];

@@ -96,6 +96,7 @@ static NSString* species(int i){
  case Turtle:return @"杰尼龟";
  case Bulb:return @"妙蛙种子";
  case Ember:return @"小火龙";
+ case Mimikyu:return @"谜拟丘";
  case Mew:return @"梦幻";
  default:return @"鲤鱼王";
  }
