@@ -114,22 +114,32 @@ inline void parkingQA(){
 inline void spacingQA(){
  int n=0;
  float error=0,run=100;
- for(int id=0;id<Count;id++)for(int hz:{60,144})for(int px:{32,62,112})for(int extra:{8,16,MaxDistance}){
+ for(int id=0;id<Count;id++)for(int hz:{60,144})for(int px:{32,50,62,112})for(int extra:{8,16,24,MaxDistance}){
   Pet baseline,spaced;
   baseline.cfg.theme=spaced.cfg.theme=id;
   baseline.cfg.size=spaced.cfg.size=px;
   spaced.cfg.distance=extra;
   V p{800,520};float dt=1.f/hz;
+  auto checkGap=[&](){
+   // Measure the landing point independently of the flyer’s idle
+   // animation. Different stride timings can shift its bob phase.
+   V delta=(spaced.path.offset()-baseline.path.offset())*float(px);
+   error=max(error,abs(delta.len()-extra));
+   V body=spaced.anchor-baseline.anchor;
+   require((body-delta).len()<(id==Mew?.006f*px:.08f),"visible gap drift");
+   require(delta.x>extra*.55f&&delta.y<-extra*.55f,"spacing must extend both axes");
+   require(body.unit().dot((baseline.anchor-p).unit())>.997f,"spacing left the resting diagonal");
+  };
   baseline.reset(p);spaced.reset(p);
   for(int i=0;i<hz;i++){baseline.advance(p,dt);spaced.advance(p,dt);}
-  error=max(error,abs(spaced.anchor.x-baseline.anchor.x-extra));
+  checkGap();
   for(int i=0;i<hz*2;i++){
    p.x-=px*2.12f*dt;baseline.advance(p,dt);spaced.advance(p,dt);
    require((spaced.tip-p).len2()<.0001f,"spacing shifted the hotspot");
   }
   run=min(run,(spaced.anchor.x-baseline.anchor.x)/extra);
   for(int i=0;i<hz*3;i++){baseline.advance(p,dt);spaced.advance(p,dt);}
-  error=max(error,abs(spaced.anchor.x-baseline.anchor.x-extra));
+  checkGap();
   spaced.event(Event::Down);
   for(int i=0;i<hz;i++)spaced.advance(p,dt);
   require(spaced.spacing.x<.001f,"grab did not retract spacing");
@@ -142,8 +152,10 @@ inline void spacingQA(){
  require(error<.24f&&run>.67f,"incorrect rest or follow gap");
  Studio u;u.tick(.02f);R box=u.box(DistanceBar);
  u.press(middle(box),1,false);u.release(middle(box),1);
- require(u.cfg.distance==12,"spacing centre");
- u.wheel(1);require(u.cfg.distance==14,"spacing wheel");
+ require(u.cfg.distance==18,"spacing centre");
+ u.wheel(1);require(u.cfg.distance==20,"spacing wheel");
+ u.press({box.right-1,middle(box).y},1,false);u.release({box.right-1,middle(box).y},1);
+ require(u.cfg.distance==35,"full spacing");
  bool tab=false;for(int j=0;j<24;j++){u.keyboardStep(false);tab|=u.focus==DistanceBar;}
  require(tab,"keyboard cannot reach distance");
 }
@@ -212,12 +224,12 @@ inline void transientQA(){
 }
 inline void versionQA(){
  using namespace releases;
- require(parse("2.3.1\n",6)==current&&parse("2.3.0",5)<current&&parse("2.2.1",5)<current&&parse("2.3.2\r\n",7)>current&&parse("2.2.0",5)<current&&parse("2.1.1",5)<current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
- for(auto s:{"","<html>","v2.2.1","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.3.2 https://example.invalid"})
+ require(parse("2.3.2\n",6)==current&&parse("2.3.1",5)<current&&parse("2.3.0",5)<current&&parse("2.2.1",5)<current&&parse("2.3.3\r\n",7)>current&&parse("2.2.0",5)<current&&parse("2.1.1",5)<current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
+ for(auto s:{"","<html>","v2.2.1","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.3.3 https://example.invalid"})
   require(!parse(s,strlen(s)),"invalid version accepted");
  Studio u;int clicked=0;u.onUpdate=[&](){clicked++;};
  for(bool dark:{false,true}){
-  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.3.2",5)):L"";
+  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.3.3",5)):L"";
   u.tick(.02f);V point=middle(u.box(CheckUpdate));u.press(point,1,false);u.release(point,1);
   Paint g;Surface surf;surf.create(g,720,634);g.begin();u.render(g);check(g.end());
   snap(dark?L"../checks/update-ready.png":L"../checks/update-idle.png",surf);
@@ -228,14 +240,14 @@ inline void versionQA(){
  require(u.updateLabel(22.61)==L"检查并更新","latest confirmation did not reset");
  u.confirmLatest(22.3);require(u.latestVisible(23.),"repeat check did not restart confirmation");
  u.checking=true;require(u.updateLabel(23.)==L"检查中…","confirmation hid recheck");
- u.checking=false;u.newer=L"2.3.2";require(u.updateLabel(23.)==L"一键更新 2.3.2","confirmation hid newer release");
+ u.checking=false;u.newer=L"2.3.3";require(u.updateLabel(23.)==L"一键更新 2.3.3","confirmation hid newer release");
  u.newer.clear();
  for(bool dark:{false,true}){
   u.cfg.night=dark;u.confirmLatest(seconds()-.4);
   Paint frame;Surface sample;sample.create(frame,720,634);frame.begin();u.render(frame);check(frame.end());
   snap(dark?L"../checks/latest-dark.png":L"../checks/latest-light.png",sample);
  }
- u.checking=true;u.download=64;u.newer=L"2.3.2";
+ u.checking=true;u.download=64;u.newer=L"2.3.3";
  require(u.updateLabel()==L"下载中 64%","download label");
  Paint progress;Surface sample;sample.create(progress,720,634);progress.begin();u.render(progress);check(progress.end());
  snap(L"../checks/update-progress.png",sample);

@@ -154,7 +154,7 @@ static bool loadingIcon(NSImage* icon,NSPoint spot){
  Cover* portraitView;
  NSTextField *sizeText,*speedText,*distanceText,*detail;
  NSButton *pets[6],*checks[5],*use,*updateButton;
- NSMenuItem *names[6],*enableItem,*loginItem,*updateItem;
+ NSMenuItem *names[6],*enableItem,*loginItem,*updateItem,*recordingItem;
  NSTimer *updateTimer,*latestTimer;
  BOOL checking,manualCheck,hasSymbol,installing;
  NSURLSessionDownloadTask* requestTask;
@@ -167,12 +167,12 @@ static bool loadingIcon(NSImage* icon,NSPoint spot){
  NSTimer* timer;
  id globalEvents,localEvents;
  Settings prefs;
- BOOL running,hidden,shown,closing;
+ BOOL running,hidden,shown,closing,allowRecording,selectingCapture;
  int asleep,buttons,sampleValue,refresh;
  double lastTick,lastPose,lastPin,lastMove,lastButton,interval;
  float dpi;
  V lastPoint;
- double lastScreen;
+ double lastScreen,lastCaptureCheck;
  R monitor;
 }
 -(void)refill;
@@ -182,6 +182,7 @@ static bool loadingIcon(NSImage* icon,NSPoint spot){
 -(void)begin;
 -(void)end;
 -(void)show:(id)sender;
+-(void)toggleRecording:(id)sender;
 -(void)react:(NSEvent*)event;
 -(void)versionReceived:(NSData*)data;
 -(void)checkVersion:(id)sender;
@@ -326,6 +327,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  }
  [menu addItem:[NSMenuItem separatorItem]];
  loginItem=menuRow(menu,@"登录时自动启用",self,@selector(login:));
+ recordingItem=menuRow(menu,@"允许录屏显示伙伴",self,@selector(toggleRecording:));
  menuRow(menu,@"打开系统登录项…",self,@selector(openLogin:));
  updateItem=menuRow(menu,@"检查并更新",self,@selector(manualUpdate:));
  menuRow(menu,@"退出并还原指针",self,@selector(quit:));
@@ -335,7 +337,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  panel=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,596,492)
   styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
   backing:NSBackingStoreBuffered defer:NO];
- [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.3.1   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
+ [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.3.2   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
  auto base=[panel contentView];
  portraitView=[[Cover alloc]initWithFrame:NSMakeRect(20,289,556,184)];[base addSubview:portraitView];
  auto replay=[NSButton buttonWithTitle:@"转晕彩蛋" target:portraitView action:@selector(preview:)];
@@ -375,6 +377,9 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  layer=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,388,388) styleMask:NSWindowStyleMaskBorderless
                                    backing:NSBackingStoreBuffered defer:NO];
  [layer setReleasedWhenClosed:NO];[layer setHasShadow:NO];[layer setOpaque:NO];
+ // Honored by legacy window sharing. ScreenCaptureKit may ignore it.
+ // Only this non-interactive overlay is excluded, never the settings UI.
+ [layer setSharingType:NSWindowSharingNone];
  [layer setBackgroundColor:[NSColor clearColor]];[layer setIgnoresMouseEvents:YES];[layer setHidesOnDeactivate:NO];
  [layer setLevel:CGWindowLevelForKey(kCGPopUpMenuWindowLevelKey)+1];
  [layer setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorStationary|
@@ -383,6 +388,12 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  overlay->live.pet.dblTime=clamp(float([NSEvent doubleClickInterval]),.2f,.81f);
  sampler=[PinSampler new];
  overlay->live.pet.dizzy.turns.dice=uint32_t(uint64_t(now()*1.e7));
+}
+-(void)toggleRecording:(id)sender{
+ allowRecording=!allowRecording;
+ lastCaptureCheck=0;selectingCapture=NO;
+ [layer setSharingType:allowRecording?NSWindowSharingReadOnly:NSWindowSharingNone];
+ [recordingItem setState:allowRecording?NSControlStateValueOn:NSControlStateValueOff];
 }
 -(void)save{
  auto d=[NSUserDefaults standardUserDefaults];
@@ -476,7 +487,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  if(!overlay)return;[self updatePointer];[self refill];
 }
 -(void)react:(NSEvent*)event{
- if(!running||asleep||closing)return;
+ if(!running||asleep||closing||selectingCapture)return;
  int kind=-1;float amount=0;
  switch([event type]){
  case NSEventTypeLeftMouseDown:kind=0;break;
@@ -548,6 +559,17 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
    lastPose=t;[portraitView setNeedsDisplay:YES];
   }
   if(!running){[self schedule:previewing?60:visible?30:3];return;}
+  // Let the system Screenshot selection UI own its crosshair. Newer
+  // capture APIs need not respect a window's legacy sharing flag.
+  if(!allowRecording&&t-lastCaptureCheck>=.025){
+   lastCaptureCheck=t;
+   NSRunningApplication* app=[[NSWorkspace sharedWorkspace]frontmostApplication];
+   selectingCapture=[[app bundleIdentifier]isEqualToString:@"com.apple.screencaptureui"];
+  }
+  if(selectingCapture){
+   if(shown)[self hideLayer];
+   [self schedule:30];return;
+  }
   V p=pointer();
   bool moved=(p-lastPoint).len2()>.00001f;
   if(moved)lastMove=t;
@@ -615,7 +637,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   if(upgrade::restartFlags&1)[self begin];
   if((upgrade::restartFlags&2)||upgrade::restored)[self show:nil];
   upgrade::marker(upgrade::restartDir,@"started");
-  [self updateCaption:upgrade::restored?@"已恢复原版本":@"已更新至 2.3.1"];
+  [self updateCaption:upgrade::restored?@"已恢复原版本":@"已更新至 2.3.2"];
   if(upgrade::restored)notify(@"未能启用新版",@"已恢复之前的 PokéTrail。请检查应用程序文件夹的权限或系统提示。");
  }else if([d boolForKey:@"enabled"]||[[SMAppService mainAppService]status]==SMAppServiceStatusEnabled)[self begin];
  else [self show:nil];

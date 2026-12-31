@@ -3,7 +3,7 @@
 namespace trail {
 inline void puff(Paint& g,const Mark& mark,int id,C accent){
  float t=sat(mark.age/.35f),u=out3(t),size=mark.scale;
- float alpha=(1-smooth(.23f,.97f,t))*.98f,s=(.7f+.3f*at(t,.16f,.21f))*(1-.64f*t);
+ float alpha=(1-smooth(.23f,.97f,t))*.98f*mark.visibility,s=(.7f+.3f*at(t,.16f,.21f))*(1-.64f*t);
  if(alpha<.008f)return;
  V origin=mark.p;
  float r=(6+12*u)*size;

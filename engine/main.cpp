@@ -6,7 +6,7 @@
 #include "preferences.hpp"
 
 namespace trail {
-constexpr const wchar_t* appClass=L"PokeTrail.Desktop.2.3.1";
+constexpr const wchar_t* appClass=L"PokeTrail.Desktop.2.3.2";
 constexpr UINT trayMessage=WM_APP+28,restoreMessage=WM_APP+30;
 constexpr UINT_PTR updateTimer=51,pollTimer=52;
 constexpr int hotID=517;
@@ -65,13 +65,13 @@ class App {
   ni.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP|NIF_SHOWTIP;ni.uCallbackMessage=trayMessage;
   ni.hIcon=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(101),IMAGE_ICON,
    GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED);
-  wcscpy_s(ni.szTip,u.active?L"PokéTrail 2.3.1 · 桌面指针已启用":L"PokéTrail 2.3.1 · 点击打开伙伴面板");
+  wcscpy_s(ni.szTip,u.active?L"PokéTrail 2.3.2 · 桌面指针已启用":L"PokéTrail 2.3.2 · 点击打开伙伴面板");
   tray=!!Shell_NotifyIconW(NIM_ADD,&ni);
   if(tray){ni.uVersion=NOTIFYICON_VERSION_4;Shell_NotifyIconW(NIM_SETVERSION,&ni);}
  }
  void updateTray(){
   if(!tray)return;
-  wstring text=u.active?L"PokéTrail 2.3.1 · 桌面指针已启用":L"PokéTrail 2.3.1 · 桌面指针已暂停";
+  wstring text=u.active?L"PokéTrail 2.3.2 · 桌面指针已启用":L"PokéTrail 2.3.2 · 桌面指针已暂停";
   if(!u.newer.empty())text+=L" · 新版 "+u.newer+L" 可更新";
   else if(u.hotkeyWorks)text+=L"  "+u.hotkey;
   wcscpy_s(ni.szTip,text.c_str());Shell_NotifyIconW(NIM_MODIFY,&ni);
@@ -164,6 +164,9 @@ class App {
   for(int i=0;i<Count;++i)AppendMenuW(pets,MF_STRING|(i==u.cfg.theme?MF_CHECKED:0),20+i,themes[i].cn);
   AppendMenuW(menu,MF_POPUP,UINT_PTR(pets),L"切换伙伴");
   AppendMenuW(menu,MF_STRING|(u.cfg.keep?MF_CHECKED:0),3,L"保留系统指针");
+  int recording=desktop.recordingMode();
+  AppendMenuW(menu,MF_STRING|(recording<0?MF_GRAYED:recording?MF_CHECKED:0),7,
+              recording<0?L"当前系统不支持截图隐藏":L"允许录屏显示伙伴");
   u.login=login.enabled();
   AppendMenuW(menu,MF_STRING|(u.login?MF_CHECKED:0),5,L"登录时自动启用");
   wstring updateText=u.updateLabel();
@@ -173,6 +176,7 @@ class App {
   POINT p{};GetCursorPos(&p);SetForegroundWindow(wnd);
   int code=TrackPopupMenu(menu,TPM_RIGHTBUTTON|TPM_RETURNCMD|TPM_NONOTIFY|TPM_BOTTOMALIGN,p.x,p.y,0,wnd,nullptr);
   DestroyMenu(menu);PostMessageW(wnd,WM_NULL,0,0);
+  if(code==7)desktop.toggleRecording();
   if(code==6)checkUpdate(true);
   if(code==5)setLogin();if(code==1)show();if(code==2)toggle();if(code==3)u.act(ToggleKeep);if(code>=20&&code<26)u.select(code-20);if(code==4)PostMessageW(wnd,WM_CLOSE,0,0);
  }
@@ -200,7 +204,7 @@ class App {
   if(locks[0].h)return true;
   if(HWND previous=earlierWindow()){
    if(!switchButton||!u.replacing){
-    u.replacing=true;show();u.tell(L"请在面板右下角切换到 2.3.1",3);return false;
+    u.replacing=true;show();u.tell(L"请在面板右下角切换到 2.3.2",3);return false;
    }
    switch(leaveEarlierVersion(previous)){
     case OldExit::Other:u.tell(L"请先退出其他位置的 PokéTrail，再启用新版",5);return false;
@@ -231,19 +235,21 @@ class App {
   desktop.configure(u.cfg);desktop.enable(b);
  }
  void cursor(){
-  int h=u.hover;
-  if(!u.inside()){if(GetCapture()==wnd)SetCursor(original.arrow);return;}
   u.nativePin=false;
+  if(!u.inside()&&GetCapture()!=wnd)return;
+  int role=u.panelRole();
+  if(u.active){
+   HCURSOR shape=systemShape(role);
+   if(!shape)shape=systemShape(0);
+   if(shape&&GetCursor()!=shape)SetCursor(shape);
+   return;
+  }
   if(u.live()&&u.pointerArea()&&!u.cfg.keep){
    auto pin=localDots.get(u.cfg.theme,u.link(),u.pet.letter.frame());
    u.nativePin=pin!=nullptr;
    SetCursor(pin?pin:original.arrow);return;
   }
-  if(u.cfg.keep&&resizePin(u.edgeKind())){SetCursor(original.edges[edgeIndex(u.edgeKind())]);return;}
-  if(u.onText()&&u.cfg.keep){SetCursor(original.beam);return;}
-  HCURSOR c=original.arrow;
-  if(h==SizeBar||h==StrengthBar||h==DistanceBar||u.pressed==DistanceBar||u.pressed==SizeBar||u.pressed==StrengthBar)c=original.edges[0];
-  else if(h!=TitleBar&&h!=None&&h!=Backdrop&&h!=Stage)c=original.link;
+  HCURSOR c=original.slot(role);
   SetCursor(c?c:LoadCursorW(nullptr,IDC_ARROW));
  }
  void useKeys(WPARAM key){
@@ -282,7 +288,7 @@ class App {
    double now=seconds();float dt=(float)clamp(now-tickAt,.00025,.08);
    const int prior=u.pet.letter.frame();bool wasLive=u.live();
    tickAt=now;u.tick(dt);
-   if((prior!=u.pet.letter.frame()||wasLive!=u.live())&&u.pointerArea()&&u.live()&&u.inside()){
+   if(((!u.active&&prior!=u.pet.letter.frame())||wasLive!=u.live())&&u.pointerArea()&&u.live()&&u.inside()){
     // Finish the local morph at rest, including during text selection.
     // Never overwrite the cursor of a window which covers the preview.
     POINT where{};
@@ -338,14 +344,10 @@ class App {
    PAINTSTRUCT ps;BeginPaint(wnd,&ps);EndPaint(wnd,&ps);next=0;return 0;
   }
   case WM_SETCURSOR:
-   if(LOWORD(l)==HTCLIENT){
+   if(LOWORD(l)==HTCLIENT||LOWORD(l)==HTCAPTION){
     POINT p{};GetCursorPos(&p);ScreenToClient(wnd,&p);
     V here{p.x/scale,p.y/scale};u.point(here);
     cursor();return TRUE;
-   }
-   if(LOWORD(l)==HTCAPTION){
-    POINT p{};GetCursorPos(&p);ScreenToClient(wnd,&p);u.point({p.x/scale,p.y/scale});
-    SetCursor(original.arrow);return TRUE;
    }
    break;
   case WM_MOUSEMOVE:{
@@ -387,13 +389,16 @@ class App {
    if(LOWORD(l)==WM_CONTEXTMENU)popup();
    return 0;
   case restoreMessage:show();return 0;
+  case CaptureFailed:show();u.tell(L"无法切换截图隐藏，请检查当前系统支持情况",5);return 0;
   case StateChanged:{
    bool before=u.active;u.active=w!=0;
    int err=int(l)>>1;bool keep=!!(l&1);
-   if(!u.active&&!desktop.requested()){
-    original.load();
-    POINT pt{};
-    if(GetCapture()==wnd||(GetCursorPos(&pt)&&WindowFromPoint(pt)==wnd))cursor();
+   if(!u.active&&!desktop.requested())original.load();
+   // Activation often happens while the mouse is still over the
+   // button. Apply the new role without waiting for another WM_MOUSEMOVE.
+   POINT pt{};
+   if(GetCursorPos(&pt)&&(GetCapture()==wnd||WindowFromPoint(pt)==wnd)){
+    ScreenToClient(wnd,&pt);u.point({pt.x/scale,pt.y/scale});cursor();
    }
    if(err==5){
     u.tell(L"指针还原未完成，请在鼠标属性中重新应用指针方案",8);
@@ -438,7 +443,7 @@ public:
   POINT p={};GetCursorPos(&p);auto monitor=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
   MONITORINFO info{sizeof(info)};GetMonitorInfoW(monitor,&info);auto r=info.rcWork;
   displayHz=monitorHz(monitor);scale=windowScale(monitor);int w=int(round(W*scale)),h=int(round(H*scale));
-  HWND hwnd=CreateWindowExW(WS_EX_APPWINDOW,appClass,L"PokéTrail 2.3.1 · 宝可梦 3D 指针",WS_POPUP|WS_MINIMIZEBOX|WS_SYSMENU,
+  HWND hwnd=CreateWindowExW(WS_EX_APPWINDOW,appClass,L"PokéTrail 2.3.2 · 宝可梦 3D 指针",WS_POPUP|WS_MINIMIZEBOX|WS_SYSMENU,
      (r.left+r.right-w)/2,(r.top+r.bottom-h)/2,w,h,nullptr,nullptr,instance,this);
   if(!hwnd)return 2;
   desktop.configure(u.cfg);desktop.start(hwnd);
@@ -507,7 +512,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,LPWSTR,int){
  }
  bool atLogin=a&&count==2&&!wcscmp(a[1],LoginLink::flag);
  if(a)LocalFree(a);
- Handle one(CreateMutexW(nullptr,TRUE,L"Local\\PokeTrail.Desktop.2.3.1"));
+ Handle one(CreateMutexW(nullptr,TRUE,L"Local\\PokeTrail.Desktop.2.3.2"));
  if(one.h&&GetLastError()==ERROR_ALREADY_EXISTS){
   if(atLogin||resumed)return 0;
   HWND old=FindWindowW(appClass,nullptr);

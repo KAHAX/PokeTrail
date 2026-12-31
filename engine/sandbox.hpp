@@ -197,7 +197,11 @@ inline BOOL system(UINT action,UINT value,void* data,UINT flags){
 }
 inline POINT (*syntheticMouse)()=nullptr;
 inline void (*overlayFrame)(POINT,HDC,int,int)=nullptr;
-inline BOOL location(POINT* p){*p=syntheticMouse?syntheticMouse():POINT{mouseX,mouseY};return TRUE;}
+inline std::atomic<int> positionMiss{0};
+inline BOOL location(POINT* p){
+ if(positionMiss>0){positionMiss--;return FALSE;}
+ *p=syntheticMouse?syntheticMouse():POINT{mouseX,mouseY};return TRUE;
+}
 // The test result must not depend on which window is open on the user's desktop.
 inline HWND foreground=nullptr;
 inline bool confined=false,caret=false;

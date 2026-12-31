@@ -1,8 +1,25 @@
 #pragma once
 #include "pointer.hpp"
 namespace trail {
-constexpr UINT StateChanged=WM_APP+12;
+constexpr UINT StateChanged=WM_APP+12,CaptureFailed=WM_APP+13;
 constexpr const wchar_t* dragClass=L"PokeTrail.V1.Overlay";
+// Apply capture policy only to our transparent top-level companion.
+// Earlier Windows builds interpret exclusion as an opaque rectangle.
+inline bool captureExclusionAvailable(){
+ OSVERSIONINFOEXW v{};v.dwOSVersionInfoSize=sizeof(v);v.dwBuildNumber=19041;
+ return !!VerifyVersionInfoW(&v,VER_BUILDNUMBER,VerSetConditionMask(0,VER_BUILDNUMBER,VER_GREATER_EQUAL));
+}
+inline bool excludeCompanion(HWND overlay,bool exclude){
+ if(exclude&&!captureExclusionAvailable())return false;
+ DWORD wanted=exclude?WDA_EXCLUDEFROMCAPTURE:WDA_NONE;
+ if(!SetWindowDisplayAffinity(overlay,wanted))return false;
+ DWORD value=0;
+ if(GetWindowDisplayAffinity(overlay,&value)&&value!=wanted){
+  SetWindowDisplayAffinity(overlay,WDA_NONE);
+  return false;
+ }
+ return true;
+}
 inline double monitorHz(HMONITOR monitor){
  MONITORINFOEXW mi{};mi.cbSize=sizeof mi;
  DEVMODEW dm{};dm.dmSize=sizeof dm;
@@ -21,6 +38,12 @@ inline bool immersiveCursor(POINT pt,HWND previous=nullptr,bool wasText=false){
  const RECT& r=mon.rcMonitor;
  if(bounds.left>r.left||bounds.top>r.top||bounds.right<r.right||bounds.bottom<r.bottom||
     (GetWindowLongPtrW(window,GWL_STYLE)&WS_CAPTION))return false;
+ // Windows can switch focus to a monitor-sized shell window while an
+ // Explorer menu opens. This is not immersive mouse capture.
+ wchar_t klass[64]{};
+ if(window==GetShellWindow()||(GetClassNameW(window,klass,64)&&
+    (!wcscmp(klass,L"WorkerW")||!wcscmp(klass,L"Progman")||!wcscmp(klass,L"Shell_TrayWnd")||
+     !wcscmp(klass,L"Shell_SecondaryTrayWnd")||!wcscmp(klass,L"CabinetWClass"))))return false;
  // Full-screen editors can hide the OS cursor for the entire time the
  // user types. Keep the I-beam in its own window, never across an app
  // switch or a pointer lock. A native edit may also have the mouse
@@ -35,26 +58,31 @@ inline bool immersiveCursor(POINT pt,HWND previous=nullptr,bool wasText=false){
 struct CursorSample {
  HCURSOR last=nullptr;
  HWND lastWindow=nullptr;
- double seen=0,textUntil=0;
+ double seen=0,textUntil=0,pointAt=-1;
+ bool defer=false;
  bool sample(double now,POINT& pos,HCURSOR& shape,bool& hidden){
+  defer=false;
   CURSORINFO info{sizeof(info)};
   bool ok=!!GetCursorInfo(&info);
   if(ok&&(info.flags&CURSOR_SUPPRESSED)){*this={};return false;}
   hidden=!(ok&&info.hCursor&&(info.flags&CURSOR_SHOWING));
+  // A shell hand-off can supply a role from an older mouse event. Don't
+  // jump to its ptScreenPos or reset the pet. Briefly keep the last front
+  // buffer, but never do this for touch or an inaccessible input desktop.
+  if(!GetCursorPos(&pos)){
+   if(!hidden&&last&&now-pointAt<=.05){defer=true;return false;}
+   *this={};return false;
+  }
+  pointAt=now;
   if(!hidden){
    HWND active=GetForegroundWindow();
    if(active!=lastWindow)textUntil=0;
    seen=now;lastWindow=active;last=shape=info.hCursor;
-   // Treat the role and the current physical position independently.
-   // A delayed role sample must never take the character back with it.
-   if(!GetCursorPos(&pos))pos=info.ptScreenPos;
    if(last==LoadCursorW(nullptr,IDC_IBEAM))textUntil=now+.112;
    else if(last!=LoadCursorW(nullptr,IDC_ARROW)&&last!=LoadCursorW(nullptr,IDC_HAND))textUntil=0;
    return true;
   }
-  // GetCursorPos also fails on an inaccessible input desktop. Never
-  // synthesize a position or reuse coordinates from the last desktop.
-  if(!last||!GetCursorPos(&pos)){*this={};return false;}
+  if(!last)return false;
   // A text editor can report one arrow frame immediately before hiding
   // its pointer on a key repeat. Carry the I-beam through that gap.
   if(textUntil>seen&&lastWindow==GetForegroundWindow())last=LoadCursorW(nullptr,IDC_IBEAM);
@@ -62,27 +90,48 @@ struct CursorSample {
   shape=last;return true;
  }
 };
+// Keep the physical window and its contents in the same coordinate
+// system across role changes. Recentring a fixed window only when the
+// pet crosses its rim used to move the HWND by tens of pixels in one
+// frame and move the ink by the opposite amount. Instead, both endpoints
+// contribute continuously. Leave enough room for both close-up poses
+// and the full running stride so ordinary motion never reallocates a DIB.
 struct Region {
  int x=0,y=0,w=0,h=0;
  double smallerAt=0;
- void update(R r,float scale,double now){
-  int oldW=w,oldH=h;
+ void update(const Pet& m,float scale,double now){
+  auto r=m.bounds(false);
   int left=int(floor(r.left*scale))-3,top=int(floor(r.top*scale))-3;
-  int right=int(ceilf(r.right*scale))+3,bottom=int(ceilf(r.bottom*scale))+3;
-  int reserve=int(ceilf(160*scale));
-  int width=max(reserve,right-left),height=max(reserve,bottom-top);
-  int ww=(width+63)&~63,hh=(height+63)&~63;
+  int right=int(ceil(r.right*scale))+3,bottom=int(ceil(r.bottom*scale))+3;
+  // Up to four body lengths of separation, one body envelope,
+  // the 18/14 px margins in Pet::bounds and a guard on both sides.
+  // Reserve the full gap range once. A slider step or a button press
+  // must not move the window origin by half a tile.
+  float half=((4.f+1.32f)*m.drawSize()+32.f+MaxDistance)*scale*.5f+3;
+  int reserve=int(ceil(half*2));
+  int ww=(max(reserve,right-left)+31)&~31,hh=(max(reserve,bottom-top)+31)&~31;
   if(ww>w||hh>h){w=max(w,ww);h=max(h,hh);smallerAt=now;}
-  if(w*h>=ww*hh*1.46f){
-   if(now-smallerAt>.44){w=ww;h=hh;smallerAt=now;}
+  if(ww<w||hh<h){
+   if(now-smallerAt>.85){w=ww;h=hh;smallerAt=now;}
   }else smallerAt=now;
-  // Keep the layer stationary during small movements. Render the true
-  // subpixel motion inside it until the content needs more room.
-  if(oldW==w&&oldH==h&&left>=x&&top>=y&&right<=x+w&&bottom<=y+h)return;
-  x=(left+right-w)/2;y=(top+bottom-h)/2;
+  V center=(m.anchor+m.tip)*(.5f*scale);
+  // An extra strip used by a fast flick must not shift the origin by
+  // half a tile as the backing store grows/shrinks.
+  x=clamp(int(round(center.x-half)),min(left,right-reserve),left);
+  y=clamp(int(round(center.y-half)),min(top,bottom-reserve),top);
+ }
+ // A click can be hundreds of pixels behind the mouse during a drag.
+ // Never position the HWND from a departing mark. Fade each one at
+ // its original click point before reaching the edge, even on reversals.
+ void fadeMarks(Pet& m,float scale)const{
+  for(auto& mark:m.sparks){
+   V t=mark.p*scale-V{float(x),float(y)};
+   float room=min(min(t.x,w-t.x),min(t.y,h-t.y))/scale;
+   mark.visibility=min(mark.visibility,smooth(33.f,75.f,room));
+  }
  }
 };
-struct MouseEvent {Event id;float data;POINT p;};
+struct MouseEvent {Event id;float data;POINT p;bool located;};
 // Only reorder our own surface for an actual overlap. Looking up the
 // window under the pointer misses tooltips over the pet and frequently
 // returns the taskbar even when our entire overlay is already in front.
@@ -115,10 +164,14 @@ struct LayerOrder {
   RECT r{},part{};
   while(n<next.size()&&list.next(h,r)){
    if(r.right-r.left<=1||r.bottom-r.top<=1)continue;
-   if(std::find(tried.begin(),tried.end(),h)!=tried.end()){
+   // Reused shell tooltip HWNDs can move away and re-enter. Remember
+   // only windows still near the front of the pet, with hysteresis.
+   bool known=std::find(tried.begin(),tried.end(),h)!=tried.end();
+   if(known)InflateRect(&r,12,12);
+   if(!IntersectRect(&part,&r,&pet)&&!IntersectRect(&part,&r,&pin))continue;
+   if(known){
     next[n++]=h;continue;
    }
-   if(!IntersectRect(&part,&r,&pet)&&!IntersectRect(&part,&r,&pin))continue;
    if(list.cloaked(h))continue;
    next[n++]=h;refresh=true;
   }
@@ -130,7 +183,10 @@ struct LayerOrder {
            LONG(ceil((p.x+box.right)*scale)),LONG(ceil((p.y+box.bottom)*scale))};
   };
   RECT pin=m.cfg.keep?RECT{}:pixels(m.tip,around(V{},13.f));
-  return check(WindowsAbove{layer},pixels(m.placed,m.body.outlineBox),pin);
+  RECT pet=pixels(m.placed,m.body.outlineBox);
+  // Repair before the first covered frame, not after the body vanishes.
+  int margin=int(ceil(8*scale));InflateRect(&pet,margin,margin);
+  return check(WindowsAbove{layer},pet,pin);
  }
 };
 // Draw a whole frame off to the side before publishing it. Neither a
@@ -150,6 +206,7 @@ struct DesktopFrames {
   frame.ensure(region.w,region.h);
   auto& g=frame.paint;
   g.begin(scale,.5f-float(region.x),.5f-float(region.y));g.clear();
+  region.fadeMarks(m,scale);
   m.paint(g,privateCursor);check(g.end());
   next^=1;
   return frame.surface;
@@ -161,6 +218,9 @@ class Desktop {
  std::mutex mutex;
  Handle changed{CreateEventW(nullptr,FALSE,FALSE,nullptr)};
  std::atomic<bool> want=false,ending=false;
+ // Session only. Never persist or transfer the recording override.
+ std::atomic<int> recording{-1}; // unsupported, excluded (0), allowed (1)
+ std::atomic<bool> changeRecording{false};
  Settings desired;
  bool shown=false,registered=false,moved=false;
  std::deque<MouseEvent> input;
@@ -188,8 +248,8 @@ class Desktop {
   auto& mouse=packet.data.mouse;
   if(mouse.lLastX||mouse.lLastY)moved=true;
   USHORT f=mouse.usButtonFlags;if(!f)return;
-  POINT p{};GetCursorPos(&p);
-  auto push=[&](Event id,float value=0){if(input.size()<96)input.push_back({id,value,p});};
+  POINT p{};bool located=!!GetCursorPos(&p);
+  auto push=[&](Event id,float value=0){if(input.size()<96)input.push_back({id,value,p,located});};
   bool swapped=GetSystemMetrics(SM_SWAPBUTTON)!=0;
   if(f&RI_MOUSE_LEFT_BUTTON_DOWN)push(swapped?Event::Right:Event::Down);
   if(f&RI_MOUSE_RIGHT_BUTTON_DOWN)push(swapped?Event::Down:Event::Right);
@@ -212,16 +272,15 @@ class Desktop {
   DWORD ex=WS_EX_LAYERED|WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT;
   layer=CreateWindowExW(ex,dragClass,L"PokéTrail",WS_POPUP,0,0,1,1,nullptr,nullptr,wc.hInstance,this);
   if(!layer)throw std::runtime_error("Overlay creation failed");
+  if(excludeCompanion(layer,true))recording=0;
  }
  void present(Surface& s,const Region& r,bool refresh){
   POINT src{0,0},where{r.x,r.y};SIZE size{s.w,s.h};
   BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+  constexpr UINT flags=SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_NOMOVE|SWP_NOSIZE|SWP_NOSENDCHANGING;
+  if(shown&&refresh)SetWindowPos(layer,HWND_TOPMOST,0,0,0,0,flags);
   if(!UpdateLayeredWindow(layer,nullptr,&where,&size,s.dc,&src,0,&blend,ULW_ALPHA))throw std::runtime_error("Cannot present");
-  if(!shown||refresh){
-   UINT flags=SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_NOMOVE|SWP_NOSIZE|SWP_NOSENDCHANGING;
-   if(!shown)flags|=SWP_SHOWWINDOW;
-   if(SetWindowPos(layer,HWND_TOPMOST,0,0,0,0,flags))shown=true;
-  }
+  if(!shown&&SetWindowPos(layer,HWND_TOPMOST,0,0,0,0,flags|SWP_SHOWWINDOW))shown=true;
  }
  void dispatch(){
   MSG msg{};int n=0;
@@ -274,6 +333,11 @@ class Desktop {
   while(!ending){
    dispatch();if(ending)break;
    bool dirty=WaitForSingleObject(changed,0)==WAIT_OBJECT_0;
+   if(changeRecording.exchange(false)&&recording>=0){
+    bool exclude=recording==1;
+    if(excludeCompanion(layer,exclude))recording=exclude?0:1;
+    else if(owner)PostMessageW(owner,CaptureFailed,0,0);
+   }
    if(!want){
     if(enabled)stop();
     if(ending)break;
@@ -291,10 +355,10 @@ class Desktop {
      region=Region{};raw(true);setKeeps();enabled=true;report(true,kept,!registered?2:0);suspend=true;due=0;
     }catch(...){stop();frames.reset();want=false;report(false,false,1);continue;}
    }else if(dirty&&(m.cfg.keep!=prevKeep||(!kept&&m.cfg.theme!=pinTheme))){
-    setKeeps();report(true,kept);suspend=true;
+    setKeeps();report(true,kept);
    }else m.cfg.keep=kept;
    double now=seconds();
-   if(now<due&&!dirty&&input.empty()&&!sleepMode){
+   if(now<due&&!dirty&&(input.empty()||cursor.defer)&&!sleepMode){
     double dt=due-now;
     if(timer.h){
      armTimer(timer,dt);HANDLE wait[]={timer,changed};
@@ -318,13 +382,11 @@ class Desktop {
    }
    POINT pos{};HCURSOR shape=nullptr;bool hidden=false;
    bool good=cursor.sample(now,pos,shape,hidden);
-   if(good&&owner&&IsWindowVisible(owner)&&!IsIconic(owner)){
-    RECT rect{};GetWindowRect(owner,&rect);
-    if(PtInRect(&rect,pos)){
-     HWND target=WindowFromPoint(pos);
-     if(target==owner||GetAncestor(target,GA_ROOT)==owner)good=false;
-    }
+   if(!good&&cursor.defer){
+    due=now+1./rate;sleepMode=false;continue;
    }
+   // Crossing our own panel, a popup or a child control is not a
+   // suspension. The same Pet owns the on-screen pose across all of them.
    bool swapped=GetSystemMetrics(SM_SWAPBUTTON)!=0;
    bool lb=keys(swapped?VK_RBUTTON:VK_LBUTTON),rb=keys(swapped?VK_LBUTTON:VK_RBUTTON),mb=keys(VK_MBUTTON);
    if(!good){
@@ -369,7 +431,7 @@ class Desktop {
     if(event.id==Event::Right||event.id==Event::RightUp)seenR=true;
     if(event.id==Event::Middle||event.id==Event::MiddleUp)seenM=true;
     V q={event.p.x/scale,event.p.y/scale};
-    m.eventAt(event.id,event.data,(q-p).len2()<sq(330)?q:p);
+    m.eventAt(event.id,event.data,event.located&&(q-p).len2()<sq(330)?q:p);
    }
    if(!seenL&&lb!=lkey&&lb!=m.down)m.event(lb?Event::Down:Event::Up);
    if(!seenR&&rb!=rkey&&rb!=m.rightDown)m.event(rb?Event::Right:Event::RightUp);
@@ -379,7 +441,7 @@ class Desktop {
    if(!rb&&m.rightDown&&m.rightAge>.105f)m.event(Event::RightUp);
    lkey=lb;rkey=rb;mkey=mb;
    try{
-    region.update(m.bounds(),scale,now);
+    region.update(m,scale,now);
     Surface& frame=frames->draw(m,region,scale,privateCursor);
     present(frame,region,shown&&order.covered(layer,m,scale));
    }catch(...){
@@ -396,6 +458,8 @@ class Desktop {
  }
 public:
  Desktop()=default;
+ int recordingMode()const{return recording.load();}
+ void toggleRecording(){changeRecording=true;SetEvent(changed);}
  void start(HWND parent){owner=parent;thread=std::thread([this]{run();});}
  void configure(const Settings& s){
   {std::lock_guard<std::mutex> lock(mutex);desired=s;}

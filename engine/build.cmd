@@ -18,7 +18,7 @@ if "%1"=="icon" (
 rc /nologo /c 65001 /fo ..\bin\art.res art.rc
 if errorlevel 1 exit /b 1
 if "%1"=="test" (
- cl %FLAGS% test.cpp ..\bin\art.res /Fe:..\bin\test.exe
+ cl %FLAGS% test.cpp ..\bin\art.res /Fe:..\bin\test.exe /link /MANIFEST:EMBED /MANIFESTINPUT:trail.manifest
  if errorlevel 1 exit /b 1
  exit /b 0
 )

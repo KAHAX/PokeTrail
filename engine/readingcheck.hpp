@@ -89,7 +89,7 @@ inline void morphPixelsQA(){
     require(complete,"shape did not reach its target");
    }
    worstShift=max(worstShift,(pet.anchor-prior).len());
-   r.update(pet.bounds(),dpi,t);
+   r.update(pet,dpi,t);
    auto& out=shown.draw(pet,r,dpi,false);
    // The previous surface must survive both rendering and a region resize.
    if(front){
@@ -117,6 +117,111 @@ inline void morphPixelsQA(){
  require(!mismatches&&!empty&&worstShift<11,"cursor animation blanked or changed the body");
 }
 
+// Exercise the actual panel roles and the shell paths, including an
+// Explorer details list, its splitter, column headers and renaming field.
+inline void explorerQA(){
+ Studio u;u.active=true;
+ auto panel=[&](V p,int expected){
+  u.point(p);
+  require(u.panelRole()==expected&&systemShape(expected)&&!u.drawLocalPet(),"wrong control role or duplicate pet");
+ };
+ for(int i:{Minimize,Close,ThemeMode,CheckUpdate,ShowDizzy,Apply,ToggleOutline,ToggleEffects,
+            ToggleKeep,ToggleLogin,ToggleAutoFade})panel(middle(u.box(i)),1);
+ for(int i=First;i<=Last;i++)panel(middle(u.box(i)),1);
+ for(int i:{DistanceBar,StrengthBar,SizeBar})panel(middle(u.box(i)),3);
+ panel({93,30},0);panel(middle(u.box(Stage)),0);panel(middle(u.sample),2);
+ panel({u.sample.left,middle(u.sample).y},3);panel({middle(u.sample).x,u.sample.top},4);
+ panel({u.sample.left,u.sample.top},5);panel({u.sample.right,u.sample.top},6);
+ u.active=false;require(u.drawLocalPet(),"paused preview missing");
+ u.active=true;u.playing=true;require(u.drawLocalPet(),"explicit demo missing");
+ CursorSample cursor;HCURSOR shape=nullptr;POINT pos{};bool hidden=false;
+ probe::mouseX=321;probe::mouseY=219;
+ require(cursor.sample(1.,pos,shape,hidden)&&pos.x==321&&pos.y==219,"stale shell position");
+ probe::positionMiss=2;
+ for(int i=1;i<=2;i++)require(!cursor.sample(1+i*.013,pos,shape,hidden)&&cursor.defer,"brief loss used stale role position");
+ probe::mouseY+=2;
+ require(cursor.sample(1.04,pos,shape,hidden)&&!cursor.defer&&pos.y==221,"position did not resume");
+ probe::positionMiss=1;
+ require(!cursor.sample(1.2,pos,shape,hidden)&&!cursor.defer,"position frozen too long");
+ require(cursor.sample(1.21,pos,shape,hidden),"position stale after loss");
+ probe::positionMiss=1;probe::misses=1;
+ require(!cursor.sample(1.22,pos,shape,hidden)&&!cursor.defer,"inaccessible desktop not hidden");
+ probe::misses=0;probe::positionMiss=0;
+ int frames=0,pixels=0,retile=0,missing=0,excess=0,marks=0;
+ float worst=0;
+ for(int hz:{30,60,144,240}){
+  float dt=1.f/hz;
+  Reading fade;
+  for(int i=0;i<4*hz;i++){
+   bool text=i%hz<hz/9;
+   require(fade.advance(true,text,text,false,dt,960)>.9999f,"a fast sweep across a label flashed");
+  }
+  for(int i=0;i<hz;i++)fade.advance(true,true,true,false,dt,0);
+  require(fade.focused&&abs(fade.fade.x-(1-Reading::dim))<.001f,"reading did not take over on stop");
+  for(int id=0;id<Count;id++)for(int path=0;path<4;path++){
+   float dpi=hz==30?1.25f:hz==60?1.5f:hz==240?2.f:1.f;
+   Pet p;p.cfg.theme=id;p.cfg.size=50;p.cfg.power=0;p.cfg.distance=path==2?MaxDistance:path==1?24:0;
+   p.screen=rect(0,0,2560,1440);
+   Region r;DesktopFrames rendered;
+   for(int k=0;k<=4*hz;k++){
+    float t=k*dt;
+    V q{1260+118*sin(t*4),1392+39*cos(t*11)};
+    bool link=q.y>=1392,text=false,wait=false;
+    Pin edge=Pin::Dot;
+    if(path==1){
+     q={324+25*cos(t*9),543+493*sin(t*2.9f)};
+     link=false;wait=k%51<3;
+    }else if(path==2){
+     q={485+429*cos(t*3.9f),101+96*sin(t*6)};
+     link=q.x<245||q.y<=27;text=!link&&q.x<460&&q.y>96;
+     if(abs(q.x-248)<6||abs(q.x-727)<7||abs(q.x-872)<5)edge=Pin::Horizontal;
+    }else if(path==3){
+     q={690+344*sin(t*2.8f),746+31*sin(t*12)};
+     link=false;p.cfg.distance=int(round(MaxDistance*sat(t*.5f)));
+    }
+    q={round(q.x*dpi)/dpi,round(q.y*dpi)/dpi};
+    if(!k)p.reset(q);
+    V oldAnchor=p.anchor,oldPin=p.tip;Region before=r;
+    p.advance(q,dt,link,text||resizePin(edge),wait,text,edge);
+    if(path==1||path==2){
+     if(k%hz==hz/5)p.event(Event::Down);
+     if(k%hz==hz*3/5)p.event(Event::Up);
+    }
+    r.update(p,dpi,t);
+    // Even far away, a departing click must never drag the window
+    // behind it and then release it in a single frame.
+    r.fadeMarks(p,dpi);
+    for(const auto& mark:p.sparks)if(mark.visibility<1)marks++;
+    auto bounds=p.bounds();
+    require(r.x<=bounds.left*dpi&&r.y<=bounds.top*dpi&&r.x+r.w>=bounds.right*dpi&&r.y+r.h>=bounds.bottom*dpi,
+            "shell pose clipped by backing store");
+    if(k){
+     if(before.w!=r.w||before.h!=r.h)retile++;
+     V box{float(r.x-before.x),float(r.y-before.y)};
+     float extra=box.len()-dpi*max((p.anchor-oldAnchor).len(),(p.tip-oldPin).len());
+     if(extra>1.5f)excess++;
+     worst=max(worst,extra);
+    }
+    if(id==Turtle||(hz==144&&path==0)){
+     Surface& s=rendered.draw(p,r,dpi,false);
+     int tx=int(round(p.tip.x*dpi))-r.x,ty=int(round(p.tip.y*dpi))-r.y;
+     int radius=int(ceil(15*dpi)),count=0;
+     for(int y=0;y<r.h&&count<48;y+=2)for(int x=0;x<r.w;x+=2){
+      if(abs(x-tx)<=radius&&abs(y-ty)<=radius)continue;
+      if(s.bits[(y*r.w+x)*4+3]>48)count++;
+     }
+     if(count<24)missing++;
+     pixels++;
+    }
+    frames++;
+   }
+  }
+ }
+ printf("panel, tray and Explorer: %d poses, %d rendered, %d missing, %d resizes, %d discontinuities, max excess %.2f physical px\n",
+        frames,pixels,missing,retile,excess,worst);
+ require(marks>0&&!missing&&!retile&&!excess,"unexpected layer jump or blank frame");
+}
+
 inline void trayQA(){
  // Reproduce the overflow flyout, a hidden XAML host, the one-pixel
  // helper and a tooltip. No real taskbar icon or application is opened.
@@ -139,6 +244,10 @@ inline void trayQA(){
   for(int j=0;j<80;j++)require(!order.check(tray,pet,pin),"periodic flyout raise");
   tray.items.push_back({5,{2235,1222,2360,1251}});
   require(order.check(tray,pet,pin)&&!order.check(tray,pet,pin),"tooltip above pet missed or repeatedly raised");
+  tray.items.back().box=RECT{1700,1200,1820,1250};
+  require(!order.check(tray,pet,pin),"moving tooltip away caused a raise");
+  tray.items.back().box=RECT{2225,1230,2345,1280};
+  require(order.check(tray,pet,pin),"same tooltip re-entering hid the pet");
   require(!order.check(shell,pet,pin),"closing flyout should not reorder");
  }
  int shown=probe::showCalls,start=probe::frame;
@@ -152,6 +261,13 @@ inline void trayQA(){
  };
  until(start+6);
  int writes=probe::nset;
+ if(captureExclusionAvailable()&&overlay.recordingMode()!=-1){
+  require(overlay.recordingMode()==0,"recording enabled at launch");
+  for(int mode:{1,0,1,0}){
+   overlay.toggleRecording();until(probe::frame+3);
+   require(overlay.recordingMode()==mode,"tray switch not applied");
+  }
+ }
  for(int n=0;n<60;++n){
   probe::mouseX=625+(n%5)*21;probe::mouseY=390+(n/5%4)*23;
   probe::overLink=n%5==1;probe::hit=n%6==2?VK_LBUTTON:0;

@@ -61,15 +61,18 @@ struct Letter {
 // flash the body. Keep reading intent separate from the contour spring
 // so a native I-beam also works with "keep system cursor" enabled.
 struct Reading {
- float over=0,away=1,precise=0;
+ float over=0,away=1,precise=0,passing=0;
  Damped fade;
  bool focused=false;
  static constexpr float dim=.32f;
- float advance(bool enabled,bool text,bool fine,bool dragging,float dt){
+ float advance(bool enabled,bool text,bool fine,bool dragging,float dt,float speed=0){
   float sample=min(dt,1.f/30.f);
+  // A quick pass over a label should not start a fade that peaks after
+  // leaving it. Stay responsive on reading, stopping or selecting text.
+  passing=follow(passing,smooth(320.f,850.f,speed),speed>320?50.f:20.f,sample);
   over=text?min(.25f,over+sample):0;
   away=text?0:min(1.f,away+sample);
-  if(over>=.055f)focused=true;
+  if(over>=.055f+(dragging?0.f:.115f*passing))focused=true;
   if(away>=.185f)focused=false;
   precise=fine?min(.25f,precise+sample):0;
   float goal=focused?1.f-dim:dragging&&precise>.14f?.29f:0.f;

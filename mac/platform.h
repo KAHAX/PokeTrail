@@ -35,6 +35,8 @@ const unsigned kCGImageAlphaPremultipliedFirst=2,kCGBitmapByteOrder32Little=2u<<
 const int kCGRenderingIntentDefault=0,kCGLineCapRound=1,kCGLineJoinMiter=0,kCGLineJoinRound=1;
 const double NSVariableStatusItemLength=-1;
 const NSUInteger NSWindowStyleMaskBorderless=0,NSWindowStyleMaskTitled=1,NSWindowStyleMaskClosable=2,NSWindowStyleMaskMiniaturizable=4;
+typedef NSUInteger NSWindowSharingType;
+const NSWindowSharingType NSWindowSharingNone=0,NSWindowSharingReadOnly=1;
 const NSUInteger NSWindowCollectionBehaviorCanJoinAllSpaces=1,NSWindowCollectionBehaviorStationary=16,NSWindowCollectionBehaviorIgnoresCycle=64,NSWindowCollectionBehaviorFullScreenAuxiliary=256;
 const NSUInteger NSEventTypeLeftMouseDown=1,NSEventTypeLeftMouseUp=2,NSEventTypeRightMouseDown=3,NSEventTypeRightMouseUp=4,NSEventTypeScrollWheel=22,NSEventTypeOtherMouseDown=25,NSEventTypeOtherMouseUp=26;
 const NSInteger NSBackingStoreBuffered=2,NSApplicationActivationPolicyAccessory=1;
@@ -157,8 +159,10 @@ int proc_pidpath(int,void*,unsigned int);
 -(void)addObserver:(id)obj selector:(SEL)sel name:(NSString*)name object:(id)from;
 -(void)removeObserver:(id)obj;
 @end
+@class NSRunningApplication;
 @interface NSWorkspace:NSObject
 +(NSWorkspace*)sharedWorkspace;
+-(NSRunningApplication*)frontmostApplication;
 -(NSNotificationCenter*)notificationCenter;
 -(BOOL)openURL:(NSURL*)url;
 @end
@@ -198,6 +202,7 @@ const NSUInteger NSImageLeft=2;
 @end
 @interface NSRunningApplication:NSObject
 +(NSArray*)runningApplicationsWithBundleIdentifier:(NSString*)identifier;
+-(NSString*)bundleIdentifier;
 -(int)processIdentifier;
 -(NSURL*)bundleURL;
 @end
@@ -358,6 +363,7 @@ const NSUInteger NSImageLeft=2;
 -(void)setOpaque:(BOOL)b;
 -(void)setIgnoresMouseEvents:(BOOL)b;
 -(void)setLevel:(NSInteger)level;
+-(void)setSharingType:(NSWindowSharingType)type;
 -(void)setCollectionBehavior:(NSUInteger)policy;
 -(void)setHidesOnDeactivate:(BOOL)hide;
 -(void)setContentView:(NSView*)v;

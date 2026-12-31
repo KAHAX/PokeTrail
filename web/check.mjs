@@ -85,7 +85,7 @@ for(let i=0;i<6;i++){
    reading(i,rate,false,false)
    for(let width of [310,720]){
     let n=62,mid=width/2,cy=165.6
-    const spacing=width===310?24:0
+    const spacing=width===310?35:0
     w.selectPet(i,mid-.73*n,cy,n,spacing)
     let dizzy=false,stagger=false,down=false,caught=-1,overlap=false
     for(let j=0;j<rate*7.25;j++){

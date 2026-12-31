@@ -151,6 +151,20 @@ struct Studio{
   return v.x?Pin::Horizontal:v.y?Pin::Vertical:Pin::Dot;
  }
  bool onText()const{return live()&&edgeKind()==Pin::Dot&&contains(sample,mouse);}
+ // While the desktop companion is on, the panel participates in the
+ // same shared cursor roles as any other window. The system role is
+ // also the renderer's input, so do not substitute a private arrow.
+ int panelRole()const{
+  if(pressed==SizeBar||pressed==StrengthBar||pressed==DistanceBar)return 3;
+  if(live()){
+   Pin edge=edgeKind();
+   if(resizePin(edge))return 3+edgeIndex(edge);
+   return onText()?2:0;
+  }
+  if(hover==SizeBar||hover==StrengthBar||hover==DistanceBar)return 3;
+  return hover!=None&&hover!=TitleBar&&hover!=Backdrop&&hover!=Stage?1:0;
+ }
+ bool drawLocalPet()const{return playing||!active;}
  void sizeSample(V p){
   V d=p-startDrag;
   if(gripCorner.x<0)sample.left=clamp(startSample.left+d.x,418.f,sample.right-144);
@@ -304,7 +318,7 @@ struct Studio{
  void title(Paint& g,const Palette& c){
   ball(g,{37,28},12.6f,c.ink,0xff5347,cfg.night?0x383c44:White);
   g.text(L"PokéTrail",{60,27.5f},19.3f,c.ink,1,Paint::Roman);
-  g.text(L"2.3.1",{151,29.1f},12,c.muted,1,Paint::Number);
+  g.text(L"2.3.2",{151,29.1f},12,c.muted,1,Paint::Number);
   {
    R r=box(CheckUpdate);V b=middle(r);bool hot=hover==CheckUpdate;
    double now=seconds();
@@ -484,7 +498,12 @@ struct Studio{
     for(float length:{4.f,7.25f})
      g.line({r.right-4.5f-length,r.bottom-4.5f},{r.right-4.5f,r.bottom-4.5f-length},c.deep,.44f,1,true);
    }
-   g.opacity=old*smooth(.0f,.82f,liveEase);pet.paint(g,!playing&&(nativePin||!live()),7);
+   // The desktop layer crosses the stage without a second body, a
+   // clipped ghost or a reset at the gallery. A demo has its own actor.
+   if(drawLocalPet()){
+    g.opacity=old*smooth(.0f,.82f,liveEase);
+    pet.paint(g,!playing&&(nativePin||!live()),7);
+   }
   }
   g.opacity=old;g.unclip();
  }

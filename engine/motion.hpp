@@ -13,7 +13,7 @@ struct Gesture{
  Act type=Act::None;float age=10,duration=1,direction=1;
  float phase()const{return sat(age/duration);}
 };
-struct Mark {V p;float age=0,scale=1;int type=0;};
+struct Mark {V p;float age=0,scale=1;int type=0;float visibility=1;};
 struct Animation{
  Pose pose{},prior{},last{},stage{},published{};float change=0,fade=.064f;bool initial=false;
  void cut(float duration){
@@ -84,8 +84,9 @@ struct Pet{
   constexpr float stepOff[]={.235f,.805f,.88f,.813f,.18f,.07f};
   gait=stepOff[id];beat.x=id==Mew?.6f:.36f;
   spacing.x=float(clamp(cfg.distance,0,MaxDistance));
-  aim.x=side.x=p.x>screen.right-currentSize*1.05f-spacing.x?-1.f:1.f;
-  aim.y=p.y<screen.top+currentSize*1.19f?1.f:-1.f;
+  V reach=Pursuit::restingRay(id,{1,-1})*spacing.x;
+  aim.x=side.x=p.x>screen.right-currentSize*1.10f-reach.x?-1.f:1.f;
+  aim.y=p.y<screen.top+currentSize*1.19f-reach.y?1.f:-1.f;
   path.reset(id,aim,p,currentSize,spacing.x);turn.x=sin(path.yaw.a);time=.15f;compose(0);
  }
  void reset(V p){rebase(p);}
@@ -175,11 +176,13 @@ struct Pet{
   // Reserve a parking place. Use hysteresis near the two edges so tiny
   // corrections to the mouse don't make the resting character swap sides.
   spacing.to(down?0.f:float(clamp(cfg.distance,0,MaxDistance)),down?36.f:20.f,1.f,dt);
-  float need=min(size*(dragging?1.36f:1.10f)+spacing.x,width(screen)*.42f);
+  V reach=Pursuit::restingRay(id,{1,-1})*spacing.x;
+  float need=min(size*(dragging?1.36f:1.10f)+reach.x,width(screen)*.42f);
   if(tip.x>screen.right-need)aim.x=-1;
   else if(tip.x<screen.right-need-.14f*size||tip.x<screen.left+need)aim.x=1;
-  if(tip.y<screen.top+size*1.19f)aim.y=1;
-  else if(tip.y>screen.top+size*1.36f||tip.y>screen.bottom-size*1.04f)aim.y=-1;
+  float above=min(size*1.19f-reach.y,height(screen)*.50f);
+  if(tip.y<screen.top+above)aim.y=1;
+  else if(tip.y>screen.top+above+size*.17f||tip.y>screen.bottom-size*1.04f)aim.y=-1;
   // Do not launch the side-step underneath an ongoing wheel stroke.
   bool engaged=wheel.active()||down||middleDown||rightDown;
   dizzy.advance(path,tip,delta,size,dt,engaged,id);
@@ -283,7 +286,7 @@ struct Pet{
   // Opacity affects only the painted companion, never its pose, scale,
   // follow clock or the click point. Ignore inline link noise while a
   // text contour is active so it cannot restart the arrival bounce.
-  opacity=reading.advance(cfg.autoFade,text,precision||resizePin(edge),dragging,dt);
+  opacity=reading.advance(cfg.autoFade,text,precision||resizePin(edge),dragging,dt,diff.len()/dt);
   link=link&&!busy&&!waiting.visible()&&letter.requested==Pin::Dot&&letter.u==0;
   linkAge=link==previousLink?0:linkAge+min(dt,.033f);
   if(linkAge>=(link?.035f:.055f)){
@@ -711,11 +714,13 @@ struct Pet{
   if(width(screen)>2*padX)anchor.x=clamp(anchor.x,screen.left+padX,screen.right-padX);
   if(height(screen)>2*padY)anchor.y=clamp(anchor.y,screen.top+padY,screen.bottom-padY);
  }
- R bounds()const{
+ R bounds(bool includeMarks=true)const{
+  // Hands, vines and cheek effects are attached to the model. The only
+  // graphics centred on the *current* hotspot are the pointer shapes.
+  // A second, grip-sized envelope at the pointer used to snap off on
+  // release while the character was already moving away.
   R r=around(anchor,drawSize()*1.32f+18);include(r,tip,14);
-  if(haul>.001f)include(r,tip,drawSize()*1.74f+10);
-  if((anchor-tip).len2()<sq(drawSize()*.88f))include(r,tip,drawSize()*1.86f+12);
-  if(cfg.effects)for(auto& s:sparks)include(r,s.p,32);
+  if(includeMarks&&cfg.effects)for(auto& s:sparks)if(s.visibility>0)include(r,s.p,32);
   return r;
  }
  void paint(Paint& g,bool hardware=false,int slot=0);

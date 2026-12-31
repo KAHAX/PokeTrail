@@ -44,6 +44,7 @@ struct Pursuit {
  Heading yaw;
  Chase spring;
  Damped engagement,nod,bank,followThrough,camera,height,restSide,restLift,rotor,tug,turnForce;
+ Damped reachX,reachY;
  // Stop, observe, then transfer weight around the front support. The
  // turn is interruptible; it never owns or filters the pointer itself.
  static constexpr float pause=.685f;
@@ -100,16 +101,26 @@ struct Pursuit {
   constexpr float x[]={.50f,.535f,.577f,.508f,.50f,.576f};
   return {x[id]*side.x,side.y<0?-(rise(id)+.086f+parkingLift(id,side)):.485f};
  }
+ // The distance slider measures the extra length of the resting ray,
+ // not its X component. Include Mew's neutral hover, not its idle bob.
+ static V restingRay(int id,V side){
+  V d=home(id,side);
+  if(id==Mew)d.y-=.041f;
+  return d.unit();
+ }
  static float idleFacing(int id,V side){
   return -(themes[id].standYaw+(id==Karp?6.f:id==Mew?-6.f:0))*rad*side.x;
  }
  V offset()const{return shift;}
  void reset(int id,V side,V p,float size,float space=0){
   restYaw=yaw.a=idleFacing(id,side);
-  shift=home(id,side);shift.x+=side.x*space/size;
+  shift=home(id,side);
   restSide.x=side.y>0?.485f+rise(id)+.086f:0.f;
   restLift.x=parkingLift(id,side);
   guide=feet=p+V{shift.x,restSide.x}*size;
+  V ray=restingRay(id,side);
+  reachX.x=ray.x;reachY.x=ray.y;
+  shift+=ray*(space/size);
  }
  // Integrate in physical seconds. No pattern recognition, saved mouse
  // paths or separate arc/straight modes. The character has a world-space
@@ -129,7 +140,7 @@ struct Pursuit {
   // Apply spacing to the support point, never to the live hotspot.
   // The same reach is used for a moving stroke and the final side-step.
   const float extra=space/size;
-  V rest=home(id,side);rest.x+=side.x*extra;
+  V rest=home(id,side),parking=restingRay(id,side);
   float relative=distance/(size*dt);
   V motion=dp/dt;
   if(relative>42)motion*=42/relative;
@@ -294,6 +305,14 @@ struct Pursuit {
    followThrough.to(angularVelocity,16.f,.75f,h);sweep=followThrough.x;
    bank.to(angularVelocity,21.f,.82f,h);lean=bank.x;
    float regard=movingHome?attention*(1-ease(progress())):observe;
+   // A moving stroke gets its spacing from the physical lead above.
+   // As the feet walk home, transfer that distance onto the resting
+   // diagonal. Both axes share the same eased slider value, including
+   // during a grip or when the character changes side at a screen edge.
+   float parked=movingHome?walkTime(progress()):1-smooth(.014f,.90f,regard);
+   float reach=drag?0.f:parked*(1-focus);
+   reachX.to(parking.x*reach,24.f,1.f,h);
+   reachY.to(parking.y*reach,24.f,1.f,h);
    camera.to(max(focus,max(regard*.74f,travelling*.76f)),18.f,.94f,h);
    cam=sat(camera.x);
    float low=max(0.f,rise(id)+(id==Mew?.084f:0)-.58f*length);
@@ -303,6 +322,7 @@ struct Pursuit {
   chasing=focus>.13f;
   marching=!chasing&&steps>.23f;
   shift=(feet-p)/size-V{0,rise(id)-height.x+.086f*(1-cam)+restLift.x};
+  shift+=V{reachX.x,reachY.x}*extra;
  }
 };
 }

@@ -6,6 +6,8 @@
 
 网站页脚的「源码」会在新标签页打开本仓库。点击上方「下载桌面端源码 ZIP」或选择 **Code → Download ZIP**，即可获取 Windows 和 macOS 源码、模型、缩略图、构建脚本和说明。要开发网页，请用 Git 克隆完整仓库。此项目是非官方同人作品，请仅在获得相关素材使用许可的范围内使用。
 
+**2.3.2** Windows 启用桌面指针后，指针在面板按钮、滑块与测试区之间保持连续。改善了资源管理器、任务栏、悬停提示和文字区域切换时的跳闪。伙伴停下后，间距会沿右上方斜线增加，最多 +35 px。
+
 **2.3.1** 伙伴停下后会回到指针右上方，靠近屏幕边缘时会自动换边。手动检查没有新版时，按钮会显示「已是最新版本」，约 2.6 秒后恢复成「检查并更新」。
 
 **2.3.0** 点一次「一键更新」即可下载、校验、替换并重启。保留伙伴、偏好和指针的启用或暂停状态。后台只提醒，离线不影响指针。
@@ -18,7 +20,9 @@
 
 **2.1.0** 同步更新 Windows、Mac 测试版和网页试用区。Windows 改为在同一画面里绘制伙伴与形变轮廓，减少打字、经过图文和任务栏边缘时的跳闪。
 
-- **指针间距** 在伙伴原有位置上额外拉开 0 到 24 个逻辑像素，默认 +0。调整即时生效，长按抓取时会靠近圆点。桌面端自动保留设置。
+- **指针间距** 沿停靠方向额外拉开 0 到 35 个逻辑像素，默认 +0。调整即时生效，长按抓取时会靠近圆点。桌面端自动保留设置。
+- **截图与录屏** Windows 10 2004 及以上版本默认从支持窗口排除的截图和录屏中隐藏桌面伙伴及彩色指针。要录制效果，右键托盘图标，勾选「允许录屏显示伙伴」。取消勾选或重启 PokéTrail 后恢复隐藏。只影响桌面浮层，面板和网页仍可正常截图。捕获工具单独叠加的系统鼠标需在该工具中关闭。
+- **Mac 截图** 菜单栏里有相同的临时选项。应用在识别到系统截屏工具进入前台时让出指针。新版 macOS 可能忽略窗口的共享设置，快捷全屏截图和第三方录屏仍有可能拍到伙伴。需要确保画面干净时，先暂停桌面指针。
 - **检查并更新** 启动后和运行期间每天通过 HTTPS 读取官网签名版本清单，网络失败时约 3 小时后重试。请求不携带鼠标轨迹、输入内容、设置或设备标识。主动点击面板、Windows 托盘或 Mac 菜单栏里的「检查并更新」时，若发现新版就直接更新。收到提醒后也可以点击「一键更新」。更新过程只重启 PokéTrail。系统可能要求确认应用权限。
 - **从旧版升级** 2.2.1 及更早版本需要手动下载 2.3.0 或更新版本一次。退出旧版，解压新版并打开。Windows 已启用登录启动的用户请在新版中重新打开该开关。之后请保留程序文件名和位置，并确保当前位置可写。Mac 上请保留完整的 PokeTrail.app。
 
@@ -110,9 +114,9 @@ python web/offline.py dist out
 - Windows 在同目录准备替换文件和备份，完成交接后正常退出、还原系统指针。新版初始化失败时尝试换回备份。Mac 先验证压缩包、应用标识、版本及签名，再在同一文件系统交换整个应用包。不能写入时不会请求管理员权限。遇到系统阻止启动时请保留安全设置并查看安装指南。
 - `source\update_check.cmd` 用测试副本检查替换、恢复、取消、文件校验及启用状态，不会操作真实桌面指针。完整仓库中应先生成当前发行包与签名，脚本还会检查两个包的摘要和签名清单每个字节的篡改与截断。
 
-### 2.3.1 回归检查
+### 2.3.2 回归检查
 
-在 Windows 项目根目录运行以下命令。parking 检查不同尺寸、刷新率和多屏边界下六只伙伴的停靠位置。updates 检查按钮反馈、提示超时及版本比较。release 覆盖 3、4、5 圈随机阈值、停顿和反向、旋转与倒地的衔接、伙伴间距、全屏编辑中临时隐藏指针、切换窗口与锁定鼠标、Mac 光标采样和版本比较。waiting 验证等待圆环的形变、空心中心、伙伴的张望、两种加载光标的切换与回退。morph 逐帧比较指针区域以外的像素。flicker 覆盖旧偏好迁移、自动透明开关、打盹、文字切换、托盘弹窗与图标切换。resize 检查实际绘制的颜色与过渡，recovery 验证十种系统光标的恢复，测试使用私有光标。正式站发布后再运行 feed 核对线上版本号。
+在 Windows 项目根目录运行以下命令。parking 检查不同尺寸、刷新率和多屏边界下六只伙伴的停靠位置。updates 检查按钮反馈、提示超时及版本比较。release 覆盖 3、4、5 圈随机阈值、停顿和反向、旋转与倒地的衔接、伙伴间距、全屏编辑中临时隐藏指针、切换窗口与锁定鼠标、Mac 光标采样和版本比较。waiting 验证等待圆环的形变、空心中心、伙伴的张望、两种加载光标的切换与回退。morph 逐帧比较指针区域以外的像素。explorer 检查应用控件、模拟资源管理器列表和分隔线、间距拖动、任务栏边界、坐标缺失与快速扫过文字。flicker 覆盖托盘录屏切换、提示框重复进出、旧偏好迁移、自动透明开关、打盹、文字切换、托盘弹窗与图标切换。resize 检查实际绘制的颜色与过渡，recovery 验证十种系统光标的恢复，测试使用私有光标。正式站发布后再运行 feed 核对线上版本号。
 
 ~~~powershell
 .\engine\build.cmd test
@@ -122,6 +126,7 @@ Push-Location engine
 ..\bin\test.exe updates
 ..\bin\test.exe waiting
 ..\bin\test.exe flicker
+..\bin\test.exe explorer
 ..\bin\test.exe morph
 ..\bin\test.exe resize
 ..\bin\test.exe recovery
@@ -212,8 +217,8 @@ foreach ($test in 'recovery','shell','sides','sparks','latch','boundary','held',
 .\check_login.cmd
 ..\source\switch_check.cmd
 ..\source\startup_check.cmd (Resolve-Path -LiteralPath ..\release\PokeTrail.exe).Path
-python encode.py ..\checks\PokeTrail-2.3.1.mp4 feature
-python encode.py ..\checks\PokeTrail-2.3.1.gif focus
+python encode.py ..\checks\PokeTrail-2.3.2.mp4 feature
+python encode.py ..\checks\PokeTrail-2.3.2.gif focus
 python encode.py ..\checks\PokeTrail-tumble.gif tumble
 python encode.py ..\checks\PokeTrail.gif
 python encode.py ..\checks\PokeTrail.mp4
