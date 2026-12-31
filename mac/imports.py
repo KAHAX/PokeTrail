@@ -27,9 +27,11 @@ NSStatusBar NSMenu NSMenuItem NSScreen NSEvent NSButton NSFont NSAlert NSWorkspa
  globals="""NSWorkspaceWillSleepNotification NSWorkspaceDidWakeNotification NSWorkspaceSessionDidResignActiveNotification
  NSWorkspaceSessionDidBecomeActiveNotification NSWorkspaceScreensDidSleepNotification NSWorkspaceScreensDidWakeNotification""")
 framework('Foundation','C',classes="""NSAutoreleasePool NSString NSRunLoop NSNotificationCenter NSProcessInfo NSBundle
- NSArray NSData NSUserDefaults NSDictionary NSNumber NSTimer NSURL NSDate NSFileManager
+ NSArray NSData NSUserDefaults NSDictionary NSNumber NSTimer NSURL NSDate NSFileManager NSTask
  NSURLRequest NSURLSession NSURLSessionConfiguration""", globals='NSRunLoopCommonModes NSDefaultRunLoopMode')
-framework('CoreFoundation','A',globals='__CFConstantStringClassReference')
+framework('Security','A',functions='SecKeyCreateWithData SecKeyVerifySignature',
+ globals='kSecAttrKeyType kSecAttrKeyTypeRSA kSecAttrKeyClass kSecAttrKeyClassPublic kSecKeyAlgorithmRSASignatureMessagePSSSHA256')
+framework('CoreFoundation','A',functions='CFRelease',globals='__CFConstantStringClassReference')
 framework('CoreGraphics','A',functions="""
 CGContextSaveGState CGContextRestoreGState CGContextTranslateCTM CGContextScaleCTM CGContextSetAlpha
 CGContextSetRGBFillColor CGContextSetRGBStrokeColor CGContextSetLineWidth CGContextSetLineCap CGContextSetLineJoin

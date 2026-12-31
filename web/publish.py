@@ -21,7 +21,7 @@ if not re.fullmatch(r'[1-9][0-9]{0,2}(?:\.(?:0|[1-9][0-9]{0,2})){2}', VERSION):
 SOURCE = f'PokeTrail-{VERSION}-Source.zip'
 REPOSITORY = 'https://github.com/KAHAX/PokeTrail'
 BINARIES = tuple(f'PokeTrail-{VERSION}-{kind}.zip' for kind in ('Windows', 'macOS'))
-PREVIOUS_SOURCE = 'PokeTrail-2.2.0-Source.zip'
+PREVIOUS_SOURCE = 'PokeTrail-2.2.1-Source.zip'
 # Include the six resources and the macOS thumbnails, never the entire checkout.
 DESKTOP = (
     'README.md', 'assets/*.pet', 'checks/posters/mini[0-5].png', 'docs/*.txt',
@@ -33,7 +33,7 @@ DESKTOP = (
 PUBLIC = (
     'index.html', 'style.css', 'site.js', 'art/*.png', 'art/*.svg', 'art/*.ico',
     'lib/*.js', 'lib/*.wasm', 'models/*.ptm', 'fonts/*.woff2', 'fonts/*-LICENSE.txt',
-    *('download/' + name for name in BINARIES),
+    'download/update-v1.bin', *('download/' + name for name in BINARIES),
 )
 TEXT_SOURCE = {'.cmd', '.cpp', '.h', '.hpp', '.manifest', '.md', '.mm',
                '.ps1', '.py', '.rc', '.sh', '.txt'}
@@ -70,6 +70,7 @@ def make_source(output, tracked):
     required = {'engine/build.cmd', 'engine/main.cpp', 'engine/version.hpp', 'engine/update.hpp',
                 'engine/dizzy.hpp', 'engine/wait.hpp', 'engine/busycheck.hpp', 'mac/pinfilter.h', 'mac/main.mm', 'mac/build-mac.sh',
                 'mac/bundle.py', 'mac/build-cross.ps1', 'mac/validate.py'}
+    required.update({'engine/manifest.hpp', 'engine/publisher.hpp', 'engine/install.hpp', 'mac/update.h'})
     required.update(f'assets/{n:03d}.pet' for n in (1, 4, 7, 25, 129, 151))
     required.update(f'portable/models/{i}.ptm' for i in range(6))
     required.update(f'checks/posters/mini{i}.png' for i in range(6))
@@ -97,7 +98,7 @@ def build():
         raise ValueError('Refusing to replace a linked directory')
     if DIST.exists():
         if any(DIST.iterdir()) and not any((DIST / 'download' / name).is_file()
-                                           for name in (SOURCE, PREVIOUS_SOURCE, 'PokeTrail-2.1.1-Source.zip', 'PokeTrail-2.1.0-Source.zip', 'PokeTrail-2.0-Source.zip', 'PokeTrail-2.0.1-Source.zip')):
+                                           for name in (SOURCE, PREVIOUS_SOURCE, 'PokeTrail-2.2.0-Source.zip', 'PokeTrail-2.1.1-Source.zip', 'PokeTrail-2.1.0-Source.zip', 'PokeTrail-2.0-Source.zip', 'PokeTrail-2.0.1-Source.zip')):
             raise ValueError('dist/ contains unrecognized files. Move it before building.')
         shutil.rmtree(DIST)
     downloads = DIST / 'download'
@@ -121,18 +122,22 @@ def build():
             if archive.testzip() is not None:
                 raise ValueError(f'Invalid ZIP: {name}')
             if name == BINARIES[0]:
-                exe = archive.read(f'PokeTrail-{VERSION}/PokeTrail-{VERSION}.exe')
+                exe = archive.read('PokeTrail/PokeTrail.exe')
                 if not exe.startswith(b'MZ') or (VERSION + '\0').encode('utf-16le') not in exe:
                     raise ValueError('Windows version mismatch')
+                (downloads / f'PokeTrail-{VERSION}.exe').write_bytes(exe)
             elif name == BINARIES[1]:
                 info = plistlib.loads(archive.read('PokeTrail.app/Contents/Info.plist'))
                 if info['CFBundleShortVersionString'] != VERSION:
                     raise ValueError('Mac version mismatch')
         checks.append(line)
+    # The updater uses the very same executable that is inside the public ZIP.
+    subprocess.run(['node', str(ROOT / 'web/verify-update.mjs'), str(downloads), VERSION], check=True)
     # Announce a release only when both matching bundles have passed.
     (DIST / 'version.txt').write_bytes((VERSION + '\n').encode('ascii'))
     (DIST / '_headers').write_bytes(
-        b'/version.txt\n  Cache-Control: no-store, max-age=0\n  X-Content-Type-Options: nosniff\n')
+        b'/version.txt\n  Cache-Control: no-store, max-age=0\n  X-Content-Type-Options: nosniff\n'
+        b'/download/update-v1.bin\n  Cache-Control: no-store, max-age=0\n  X-Content-Type-Options: nosniff\n')
     (downloads / 'SHA256SUMS.txt').write_bytes(('\n'.join(checks) + '\n').encode('ascii'))
     # Old bookmarks and cached copies of the page should offer the fixed build.
     (DIST / '_redirects').write_text(
@@ -149,6 +154,9 @@ def build():
         f'/download/PokeTrail-2.1.1-Source.zip /download/{SOURCE} 302\n'
         f'/download/PokeTrail-2.2.0-Windows.zip /download/{BINARIES[0]} 302\n'
         f'/download/PokeTrail-2.2.0-macOS.zip /download/{BINARIES[1]} 302\n'
+        f'/download/PokeTrail-2.2.0-Source.zip /download/{SOURCE} 302\n'
+        f'/download/PokeTrail-2.2.1-Windows.zip /download/{BINARIES[0]} 302\n'
+        f'/download/PokeTrail-2.2.1-macOS.zip /download/{BINARIES[1]} 302\n'
         f'/download/{PREVIOUS_SOURCE} /download/{SOURCE} 302\n',
         encoding='ascii', newline='\n')
     html = (DIST / 'index.html').read_text(encoding='utf-8')

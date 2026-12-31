@@ -11,7 +11,7 @@ do
     -std=c++17 -fobjc-arc -fblocks -fno-exceptions -fno-rtti -O3 -ffast-math -DNDEBUG \
     -Wno-unqualified-std-cast-call -Wno-c++11-narrowing -Wno-deprecated-declarations \
     mac/main.mm -framework AppKit -framework Foundation -framework CoreFoundation \
-    -framework CoreGraphics -framework ServiceManagement -lz -Wl,-headerpad,0x4000 \
+    -framework CoreGraphics -framework ServiceManagement -framework Security -lz -Wl,-headerpad,0x4000 \
     -o "bin/$name.mac"
 done
 python3 mac/bundle.py

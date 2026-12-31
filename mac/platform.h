@@ -5,6 +5,9 @@
 #import <Cocoa/Cocoa.h>
 #import <ServiceManagement/ServiceManagement.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <Security/Security.h>
+#import <CommonCrypto/CommonDigest.h>
+#include <libproc.h>
 #include <zlib.h>
 #else
 typedef long NSInteger;
@@ -95,17 +98,53 @@ __attribute__((objc_root_class))
 +(instancetype)stringWithFormat:(NSString*)format,...;
 +(instancetype)stringWithUTF8String:(const char*)s;
 -(NSString*)stringByAppendingPathComponent:(NSString*)path;
+-(NSString*)stringByDeletingLastPathComponent;
+-(NSString*)lastPathComponent;
+-(const char*)fileSystemRepresentation;
+-(BOOL)isEqualToString:(NSString*)other;
+-(NSInteger)integerValue;
 @end
 @interface NSBundle:NSObject
 +(NSBundle*)mainBundle;
 -(NSString*)resourcePath;
+-(NSString*)bundlePath;
+-(NSString*)executablePath;
 @end
 @interface NSData:NSObject
 +(instancetype)dataWithContentsOfFile:(NSString*)path;
++(instancetype)dataWithBytes:(const void*)data length:(NSUInteger)len;
+-(BOOL)writeToFile:(NSString*)path atomically:(BOOL)atomically;
 -(NSUInteger)length;
 -(const void*)bytes;
 -(BOOL)isEqualToData:(NSData*)other;
 @end
+@interface NSFileManager:NSObject
++(instancetype)defaultManager;
+-(BOOL)removeItemAtPath:(NSString*)path error:(NSError**)error;
+@end
+@interface NSDictionary:NSObject
++(instancetype)dictionaryWithObjects:(const id*)objects forKeys:(const id*)keys count:(NSUInteger)count;
++(instancetype)dictionaryWithContentsOfFile:(NSString*)name;
+-(id)objectForKey:(id)key;
+@end
+@interface NSTask:NSObject
+-(void)setExecutableURL:(NSURL*)executable;
+-(void)setArguments:(NSArray*)arguments;
+-(BOOL)launchAndReturnError:(NSError**)error;
+-(void)waitUntilExit;
+-(int)terminationStatus;
+-(BOOL)isRunning;
+@end
+typedef const void *CFDataRef,*CFDictionaryRef,*SecKeyRef,*CFStringRef;
+extern "C" {
+extern CFStringRef const kSecAttrKeyType,kSecAttrKeyTypeRSA,kSecAttrKeyClass,kSecAttrKeyClassPublic;
+extern CFStringRef const kSecKeyAlgorithmRSASignatureMessagePSSSHA256;
+SecKeyRef SecKeyCreateWithData(CFDataRef,CFDictionaryRef,void*);
+bool SecKeyVerifySignature(SecKeyRef,CFStringRef,CFDataRef,CFDataRef,void*);
+void CFRelease(const void*);
+unsigned char* CC_SHA256(const void*,unsigned int,unsigned char*);
+int proc_pidpath(int,void*,unsigned int);
+}
 @interface NSUserDefaults:NSObject
 +(NSUserDefaults*)standardUserDefaults;
 -(id)objectForKey:(NSString*)key;
@@ -125,6 +164,8 @@ __attribute__((objc_root_class))
 @end
 @interface NSURL:NSObject
 +(instancetype)URLWithString:(NSString*)url;
++(instancetype)fileURLWithPath:(NSString*)path;
+-(NSString*)path;
 @end
 @interface NSURLRequest:NSObject
 +(instancetype)requestWithURL:(NSURL*)url cachePolicy:(NSUInteger)policy timeoutInterval:(double)seconds;
@@ -139,14 +180,26 @@ const NSUInteger NSImageLeft=2;
 @end
 @interface NSURLSessionConfiguration:NSObject
 +(instancetype)ephemeralSessionConfiguration;
+-(void)setTimeoutIntervalForResource:(double)timeout;
 @end
-@interface NSURLSessionDataTask:NSObject
+@interface NSURLSessionTask:NSObject
 -(void)resume;
+-(void)cancel;
+-(long long)countOfBytesReceived;
+@end
+@interface NSURLSessionDownloadTask:NSURLSessionTask
+@end
+@protocol NSURLSessionTaskDelegate
 @end
 @interface NSURLSession:NSObject
-+(instancetype)sessionWithConfiguration:(NSURLSessionConfiguration*)configuration;
--(NSURLSessionDataTask*)dataTaskWithRequest:(NSURLRequest*)request completionHandler:(void (^)(NSData*,NSURLResponse*,NSError*))handler;
++(instancetype)sessionWithConfiguration:(NSURLSessionConfiguration*)configuration delegate:(id)delegate delegateQueue:(id)queue;
+-(NSURLSessionDownloadTask*)downloadTaskWithRequest:(NSURLRequest*)request completionHandler:(void (^)(NSURL*,NSURLResponse*,NSError*))handler;
 -(void)finishTasksAndInvalidate;
+@end
+@interface NSRunningApplication:NSObject
++(NSArray*)runningApplicationsWithBundleIdentifier:(NSString*)identifier;
+-(int)processIdentifier;
+-(NSURL*)bundleURL;
 @end
 @interface NSRunLoop:NSObject
 +(NSRunLoop*)mainRunLoop;
@@ -158,6 +211,7 @@ const NSUInteger NSImageLeft=2;
 -(void)setTolerance:(double)value;
 @end
 @interface NSArray:NSObject
++(instancetype)arrayWithObjects:(const id*)objects count:(NSUInteger)count;
 -(NSUInteger)count;
 -(id)objectAtIndex:(NSUInteger)index;
 @end

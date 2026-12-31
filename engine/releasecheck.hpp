@@ -182,17 +182,22 @@ inline void transientQA(){
 }
 inline void versionQA(){
  using namespace releases;
- require(parse("2.2.1\n",6)==current&&parse("2.2.2\r\n",7)>current&&parse("2.2.0",5)<current&&parse("2.1.1",5)<current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
- for(auto s:{"","<html>","v2.2.1","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.2.2 https://example.invalid"})
+ require(parse("2.3.0\n",6)==current&&parse("2.2.1",5)<current&&parse("2.3.1\r\n",7)>current&&parse("2.2.0",5)<current&&parse("2.1.1",5)<current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
+ for(auto s:{"","<html>","v2.2.1","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.3.1 https://example.invalid"})
   require(!parse(s,strlen(s)),"invalid version accepted");
  Studio u;int clicked=0;u.onUpdate=[&](){clicked++;};
  for(bool dark:{false,true}){
-  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.2.2",5)):L"";
+  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.3.1",5)):L"";
   u.tick(.02f);V point=middle(u.box(CheckUpdate));u.press(point,1,false);u.release(point,1);
   Paint g;Surface surf;surf.create(g,720,634);g.begin();u.render(g);check(g.end());
   snap(dark?L"../checks/update-ready.png":L"../checks/update-idle.png",surf);
  }
  require(clicked==2,"update entry unreachable");
+ u.checking=true;u.download=64;u.newer=L"2.3.1";
+ require(u.updateLabel()==L"下载中 64%","download label");
+ Paint progress;Surface sample;sample.create(progress,720,634);progress.begin();u.render(progress);check(progress.end());
+ snap(L"../checks/update-progress.png",sample);
+ u.download=100;require(u.updateLabel()==L"校验中…","verify label");
  Studio guide;guide.cfg.distance=12;guide.active=guide.login=true;guide.tick(.02f);
  Paint g;Surface panel;panel.create(g,1440,1268);g.begin(2);guide.render(g);check(g.end());
  snap(L"../checks/windows-guide.png",panel);

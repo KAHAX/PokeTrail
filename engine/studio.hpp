@@ -48,6 +48,14 @@ struct Studio{
  wstring hotkey=L"Ctrl + Alt + F10",toast;
  wstring newer;
  bool checking=false;
+ int download=-1;
+ wstring updateLabel()const{
+  if(download>100)return L"准备重启…";
+  if(download==100)return L"校验中…";
+  if(download>=0)return L"下载中 "+std::to_wstring(download)+L"%";
+  if(checking)return L"检查中…";
+  return newer.empty()?L"检查并更新":L"一键更新 "+newer;
+ }
  std::function<void()> onSwitch,onChange,onLogin,onUpdate;
  std::function<void(int)> ui;
  float toastAge=0,time=0,selectAge=3,arrival=0,liveEase=0,heroTime=0,bounce=0;
@@ -289,13 +297,17 @@ struct Studio{
  void title(Paint& g,const Palette& c){
   ball(g,{37,28},12.6f,c.ink,0xff5347,cfg.night?0x383c44:White);
   g.text(L"PokéTrail",{60,27.5f},19.3f,c.ink,1,Paint::Roman);
-  g.text(L"2.2.1",{151,29.1f},12,c.muted,1,Paint::Number);
+  g.text(L"2.3.0",{151,29.1f},12,c.muted,1,Paint::Number);
   {
    R r=box(CheckUpdate);V b=middle(r);bool hot=hover==CheckUpdate;
    if(hot||!newer.empty())g.fill(r,hot?c.track:c.cell,1,16);
-   if(!newer.empty())g.dot({r.left+14,b.y},3.5f,0x2bb778);
-   wstring label=newer.empty()?(checking?L"检查中…":L"检查更新"):L"下载新版 "+newer;
-   g.text(label,{b.x+(newer.empty()?0.f:4.f),b.y},12.4f,hot||!newer.empty()?c.ink:c.gray,1,Paint::Medium,.5f);
+   if(!newer.empty()&&download<0)g.dot({r.left+14,b.y},3.5f,0x2bb778);
+   if(download>=0&&download<=100){
+    g.fill(rect(r.left+17,r.bottom-5,111,2),c.track,1,1);
+    if(download)g.fill(rect(r.left+17,r.bottom-5,1.11f*download,2),0x2bb778,1,1);
+   }
+   wstring label=updateLabel();
+   g.text(label,{b.x+(newer.empty()||download>=0?0.f:4.f),b.y-(download>=0?1.8f:0.f)},12.4f,hot||!newer.empty()?c.ink:c.gray,1,Paint::Medium,.5f);
   }
   {
    R r=box(ShowDizzy);V b=middle(r);

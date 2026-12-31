@@ -6,6 +6,8 @@
 
 网站页脚的「源码」会在新标签页打开本仓库。点击上方「下载桌面端源码 ZIP」或选择 **Code → Download ZIP**，即可获取 Windows 和 macOS 源码、模型、缩略图、构建脚本和说明。要开发网页，请用 Git 克隆完整仓库。此项目是非官方同人作品，请仅在获得相关素材使用许可的范围内使用。
 
+**2.3.0** 点一次「一键更新」即可下载、校验、替换并重启。保留伙伴、偏好和指针的启用或暂停状态。后台只提醒，离线不影响指针。
+
 **2.2.1** 鼠标移到文字上，伙伴会平滑变淡，移开后自然恢复。可以在面板里关闭「自动透明」。打盹始终开启。加载时圆点自动变成空心圆环，无需点击按钮。Windows 调整了光标形变和置顶逻辑，减少图文混排、退格和切换托盘图标时的闪烁。
 
 **2.2.0** 每次同向快速绕圈，会随机在第 3、4 或 5 圈触发彩蛋。伙伴带着惯性越转越晃，顺势倒地。遇到等待指针时，彩色圆点会拉成流动的圆环，伙伴会左右张望。
@@ -15,8 +17,8 @@
 **2.1.0** 同步更新 Windows、Mac 测试版和网页试用区。Windows 改为在同一画面里绘制伙伴与形变轮廓，减少打字、经过图文和任务栏边缘时的跳闪。
 
 - **指针间距** 在伙伴原有位置上额外拉开 0 到 24 个逻辑像素，默认 +0。调整即时生效，长按抓取时会靠近圆点。桌面端自动保留设置。
-- **更新提醒** 应用启动后和持续运行期间每天通过 HTTPS 读取 [官网版本号](https://poketrail.pages.dev/version.txt)，网络失败时约 3 小时后重试。请求不携带鼠标轨迹、输入内容、设置或设备标识。手动点击面板、Windows 托盘或 Mac 菜单栏的「检查更新」也可查询。新版入口只打开官网下载区，程序不会自动安装。离线时仍可使用桌面指针。
-- **从旧版升级** 2.0.1 及更早版本需先手动下载一次。退出旧版再解压新版，原有偏好会保留。Windows 用户请在新版面板确认「登录时自动启用」开关，以便启动项指向新的程序。
+- **检查并更新** 启动后和运行期间每天通过 HTTPS 读取官网签名版本清单，网络失败时约 3 小时后重试。请求不携带鼠标轨迹、输入内容、设置或设备标识。主动点击面板、Windows 托盘或 Mac 菜单栏里的「检查并更新」时，若发现新版就直接更新。收到提醒后也可以点击「一键更新」。更新过程只重启 PokéTrail。系统可能要求确认应用权限。
+- **从旧版升级** 2.2.1 及更早版本需要手动下载 2.3.0 或更新版本一次。退出旧版，解压新版并打开。Windows 已启用登录启动的用户请在新版中重新打开该开关。之后请保留程序文件名和位置，并确保当前位置可写。Mac 上请保留完整的 PokeTrail.app。
 
 ## 快速构建桌面端
 
@@ -40,7 +42,7 @@ open release/PokeTrail.app
 
 ## 第一次使用
 
-- **Windows 10 / 11 x64**　解压后把文件夹放在固定位置，从托盘退出旧版，双击 PokeTrail-2.2.1.exe。选择伙伴，关掉「保留系统指针」，点击「启用桌面指针」，打开「登录时自动启用」。点减号收进托盘，关闭按钮会退出。详见 [Windows 说明](docs/windows.txt)。
+- **Windows 10 / 11 x64**　解压后把文件夹放在固定位置，从托盘退出旧版，双击 PokeTrail.exe。选择伙伴，关掉「保留系统指针」，点击「启用桌面指针」，打开「登录时自动启用」。点减号收进托盘，关闭按钮会退出。详见 [Windows 说明](docs/windows.txt)。
 - **macOS 13+ 测试版**　在访达里解压，将整个 PokeTrail.app 放进「应用程序」。选择并启用伙伴，勾选「登录时自动启用」。若未注册成功，在「系统设置 › 通用 › 登录项与扩展」中添加一次。关闭设置窗口后从菜单栏爪印管理。详见 [Mac 说明](docs/macos.txt)。
 - **登录与退出**　设置一次后，进入当前账户时会在后台显示伙伴。3D 动画需要应用运行，系统的登录画面、锁屏和安全桌面沿用原指针。先关闭登录选项，再退出应用，便能恢复原来的使用方式。手动添加的登录项也需手动移除。
 - **发行状态**　Windows 未用商业发布者证书签名。Mac 安装包仅做了本地临时签名，未使用 Apple Developer ID，未经公证，也没有在 Mac 真机上验证。系统可能阻止打开。请核实来源并参阅 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。部分 Mac 系统保留原箭头，伙伴仍可跟随。
@@ -85,17 +87,28 @@ python web/offline.py dist out
 
 1. Windows 程序使用 Visual Studio 2022 C++ 与 Windows SDK，运行 engine/build.cmd。engine/pack.cmd 会把 .pet 转成包含骨骼、动画和纹理的 .ptm 并更新校验表。源码已附 .ptm，仅在重做模型时运行。
 2. Windows 上用 Zig 0.14.1、Node.js 22.2 或更新版本运行 web/build.ps1。脚本编译 wasm32-wasi reactor，生成缩略图，测试六只伙伴的跟随动作、滚轮、抓握、显示边界、等待形变及转晕动作。可用 -Zig 指定 zig.exe 的完整路径。
-3. 在 Mac 上安装 Xcode 命令行工具和 Python 3，使用 sh mac/build-mac.sh 构建通用 App。脚本调用当前系统的 AppKit、CoreGraphics 和 ServiceManagement SDK。正式发行还需要自己的 Developer ID、签名及公证。
+3. 在 Mac 上安装 Xcode 命令行工具和 Python 3，使用 sh mac/build-mac.sh 构建通用 App。脚本调用当前系统的 AppKit、CoreGraphics、Security 和 ServiceManagement SDK。正式发行还需要自己的 Developer ID、签名及公证。
 4. 在 Windows 上交叉编译 Mac 版本，可用 mac/build-cross.ps1。依赖 Zig 0.14.1、Python 3 和 apple-codesign 0.29.0。可用 -Zig 和 -Signer 指定绝对路径。mac/imports.py 只为交叉链接生成所用公共系统接口的符号表。mac/validate.py 对交叉构建进行两架构、系统版本、签名页、资源和模型检查。此验证不涵盖真机启动、系统授权、实际登录及后台光标效果。
 5. 当 release 中同时存在 PokeTrail.exe 和 PokeTrail.app 时，运行下列命令。发版时同步更新 package.json 与锁文件、engine/version.hpp、平台版本资源、安装包文件名、site/dist/index.html 和 docs。网站构建会核对两个应用包的版本号和校验值，再生成禁用缓存的 /version.txt。请将上版下载地址加入 web/publish.py 的重定向列表，保留老用户的书签。
 
 ~~~powershell
 python source/distribute.py site/dist
+pwsh -File web/sign.ps1
+.\source\update_check.cmd
+git add site/dist/download
 npm run build
 python web/offline.py dist out
 ~~~
 
-### 2.2.1 回归检查
+### 发布一键更新
+
+- 签名只在原发布者的 Windows 账户上进行，需要 PowerShell 7.2 或更新版本。使用系统 CNG 保存不可导出的签名密钥，仓库仅存放 `engine/publisher.hpp` 中的公钥。网站构建或本地开发不需要私钥。发布账户丢失会影响旧客户端验证，请保留原签名环境。独立分支应先更改更新域名和密钥名称，在独立仓库初始化自己的公钥，再分发自己的客户端。
+- 签名后将 `site/dist/download/update-v1.bin` 随两个 ZIP 和校验值一起提交。Pages 从 Windows ZIP 中提取同一份可执行文件，使用 Node.js 内置加密库核验清单签名、版本号和两个文件的长度与摘要。校验失败会中止构建。旧客户端继续读取 `version.txt`。
+- 客户端只接受来自固定站点的更高版本，用系统加密库核对 RSA-PSS / SHA-256 签名和文件摘要。签名清单只含协议标识、三段版本号、Windows 程序与 Mac ZIP 的长度及摘要。它不能指定 URL、路径或执行命令。应用更新签名和操作系统对应用发布者身份的认证是两件事。
+- Windows 在同目录准备替换文件和备份，完成交接后正常退出、还原系统指针。新版初始化失败时尝试换回备份。Mac 先验证压缩包、应用标识、版本及签名，再在同一文件系统交换整个应用包。不能写入时不会请求管理员权限。遇到系统阻止启动时请保留安全设置并查看安装指南。
+- `source\update_check.cmd` 用测试副本检查替换、恢复、取消、文件校验及启用状态，不会操作真实桌面指针。完整仓库中应先生成当前发行包与签名，脚本还会检查两个包的摘要和签名清单每个字节的篡改与截断。
+
+### 2.3.0 回归检查
 
 在 Windows 项目根目录运行以下命令。release 覆盖 3、4、5 圈随机阈值、停顿和反向、旋转与倒地的衔接、伙伴间距、全屏编辑中临时隐藏指针、切换窗口与锁定鼠标、Mac 光标采样和版本比较。waiting 验证等待圆环的形变、空心中心、伙伴的张望、两种加载光标的切换与回退。morph 逐帧比较指针区域以外的像素。flicker 覆盖旧偏好迁移、自动透明开关、打盹、文字切换、托盘弹窗与图标切换。resize 检查实际绘制的颜色与过渡，recovery 验证十种系统光标的恢复，测试使用私有光标。正式站发布后再运行 feed 核对线上版本号。
 
@@ -195,8 +208,8 @@ foreach ($test in 'recovery','shell','sides','sparks','latch','boundary','held',
 .\check_login.cmd
 ..\source\switch_check.cmd
 ..\source\startup_check.cmd (Resolve-Path -LiteralPath ..\release\PokeTrail.exe).Path
-python encode.py ..\checks\PokeTrail-2.2.1.mp4 feature
-python encode.py ..\checks\PokeTrail-2.2.1.gif focus
+python encode.py ..\checks\PokeTrail-2.3.0.mp4 feature
+python encode.py ..\checks\PokeTrail-2.3.0.gif focus
 python encode.py ..\checks\PokeTrail-tumble.gif tumble
 python encode.py ..\checks\PokeTrail.gif
 python encode.py ..\checks\PokeTrail.mp4

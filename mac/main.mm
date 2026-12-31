@@ -1,6 +1,6 @@
 #import "draw.h"
 #include "pinfilter.h"
-#include "../engine/version.hpp"
+#import "update.h"
 using namespace trail;
 using namespace pt;
 
@@ -156,7 +156,10 @@ static bool loadingIcon(NSImage* icon,NSPoint spot){
  NSButton *pets[6],*checks[5],*use,*updateButton;
  NSMenuItem *names[6],*enableItem,*loginItem,*updateItem;
  NSTimer* updateTimer;
- BOOL checking,manualCheck,hasSymbol;
+ BOOL checking,manualCheck,hasSymbol,installing;
+ NSURLSessionDownloadTask* requestTask;
+ NSTimer* downloadTimer;
+ long long requestLimit;
  NSString* newer;
  NSStatusItem* status;
  PinSampler* sampler;
@@ -199,43 +202,103 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  updateTimer=[NSTimer timerWithTimeInterval:delay target:self selector:@selector(checkVersion:) userInfo:nil repeats:NO];
  [[NSRunLoop mainRunLoop]addTimer:updateTimer forMode:NSRunLoopCommonModes];
 }
+-(void)updateCaption:(NSString*)title{
+ [updateItem setTitle:title];[updateButton setTitle:title];
+}
+-(void)endRequest{
+ [downloadTimer invalidate];downloadTimer=nil;requestTask=nil;
+}
+-(void)pollDownload:(NSTimer*)sender{
+ if(!requestTask)return;
+ long long received=[requestTask countOfBytesReceived];
+ if(received<0)return;
+ if(received>requestLimit){[requestTask cancel];return;}
+ if(installing)[self updateCaption:received==requestLimit?@"正在校验…":
+                      [NSString stringWithFormat:@"下载中 %d%%",int(received*100/requestLimit)]];
+}
 -(void)manualUpdate:(id)sender{
- if(newer){
-  if(![[NSWorkspace sharedWorkspace]openURL:[NSURL URLWithString:@"https://poketrail.pages.dev/#download"]])
-   notify(@"无法打开下载页",@"请在浏览器打开 poketrail.pages.dev");
-  return;
- }
- manualCheck=YES;[self checkVersion:nil];
+ if(closing||manualCheck||installing)return;
+ manualCheck=YES;
+ if(!checking)[self checkVersion:nil];
+}
+-(void)requestUpdate:(NSData*)signedFeed package:(releases::Package)package{
+ bool download=signedFeed!=nil;
+ requestLimit=download?package.size:releases::feedLimit;
+ NSString* path=download?[NSString stringWithFormat:@"https://poketrail.pages.dev/download/PokeTrail-%@-macOS.zip",newer]:
+                         @"https://poketrail.pages.dev/download/update-v1.bin";
+ auto url=[NSURL URLWithString:path];
+ auto request=[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:download?20.:8.];
+ auto config=[NSURLSessionConfiguration ephemeralSessionConfiguration];
+ [config setTimeoutIntervalForResource:download?300.:16.];
+ auto session=[NSURLSession sessionWithConfiguration:config delegate:[PTUpdateDelegate new] delegateQueue:nil];
+ __weak TrailApp* app=self;
+ auto limit=requestLimit;
+ requestTask=[session downloadTaskWithRequest:request completionHandler:^(NSURL* file,NSURLResponse* response,NSError* error){
+  BOOL ok=!error&&file&&[[response URL]isEqual:url]&&[(NSHTTPURLResponse*)response statusCode]==200;
+  NSData* data=ok?upgrade::bounded([file path],limit):nil;
+  if(!download){
+   [app performSelectorOnMainThread:@selector(versionReceived:) withObject:data waitUntilDone:NO];return;
+  }
+  if(!upgrade::matches(data,package)){
+   [app performSelectorOnMainThread:@selector(updateFailed:) withObject:data?@"文件校验失败，已保留当前版本。":@"下载未完成，检查网络后可以重试。" waitUntilDone:NO];
+   return;
+  }
+  auto token=upgrade::prepare(signedFeed,data);
+  if(token)[app performSelectorOnMainThread:@selector(installPrepared:) withObject:token waitUntilDone:NO];
+  else [app performSelectorOnMainThread:@selector(updateFailed:) withObject:@"请将 PokeTrail.app 放入有写入权限的“应用程序”文件夹后重试，或从官网手动更新。" waitUntilDone:NO];
+ }];
+ downloadTimer=[NSTimer timerWithTimeInterval:.15 target:self selector:@selector(pollDownload:) userInfo:nil repeats:YES];
+ [[NSRunLoop mainRunLoop]addTimer:downloadTimer forMode:NSRunLoopCommonModes];
+ [requestTask resume];[session finishTasksAndInvalidate];
 }
 -(void)checkVersion:(id)sender{
- if(closing||checking)return;
+ if(closing||checking||installing)return;
  checking=YES;
- [updateItem setTitle:@"检查中…"];[updateButton setTitle:@"检查中…"];
- NSURL* url=[NSURL URLWithString:@"https://poketrail.pages.dev/version.txt"];
- auto request=[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:8.];
- auto session=[NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]];
- __weak TrailApp* app=self;
- auto task=[session dataTaskWithRequest:request completionHandler:^(NSData* data,NSURLResponse* response,NSError* error){
-  BOOL ok=!error&&[[response URL]isEqual:url]&&[(NSHTTPURLResponse*)response statusCode]==200&&[data length]<=13;
-  [app performSelectorOnMainThread:@selector(versionReceived:) withObject:(ok?data:nil) waitUntilDone:NO];
- }];
- [task resume];[session finishTasksAndInvalidate];
+ [self updateCaption:@"检查中…"];
+ [self requestUpdate:nil package:releases::Package{}];
+}
+-(void)updateFailed:(NSString*)reason{
+ if(closing)return;
+ [self endRequest];
+ checking=installing=manualCheck=NO;
+ [self updateCaption:newer?[NSString stringWithFormat:@"一键更新 %@",newer]:@"检查并更新"];
+ [self scheduleVersionCheck:10800.];
+ notify(@"更新未完成",reason);
+}
+-(void)installPrepared:(NSString*)token{
+ if(closing||!installing||!manualCheck)return;
+ [self endRequest];
+ [self updateCaption:@"准备重启…"];
+ [self save];
+ auto dir=upgrade::stage(token);
+ if(!upgrade::directory(dir,true)||!upgrade::marked(dir,@"ready")||
+    (running&&!upgrade::marker(dir,@"enabled"))||
+    ([panel isVisible]&&![panel isMiniaturized]&&!upgrade::marker(dir,@"visible"))||
+    !upgrade::marker(dir,@"commit")){
+  [self updateFailed:@"无法写入应用所在文件夹，已保留当前版本。"];return;
+ }
+ [self quit:nil];
 }
 -(void)versionReceived:(NSData*)data{
  if(closing)return;
- checking=NO;
- int v=releases::parse(static_cast<const char*>([data bytes]),[data length]);
- if(v) newer=v>releases::current?[NSString stringWithFormat:@"%d.%d.%d",v/1000000,v/1000%1000,v%1000]:nil;
- NSString* title=newer?[NSString stringWithFormat:@"下载新版 %@",newer]:@"检查更新";
- [updateItem setTitle:title];[updateButton setTitle:title];
+ [self endRequest];checking=NO;
+ releases::Release release{};
+ int v=upgrade::parseFeed(data,release)?release.version:0;
+ if(v)newer=v>releases::current?upgrade::label(v):nil;
+ NSString* title=newer?[NSString stringWithFormat:@"一键更新 %@",newer]:@"检查并更新";
+ [self updateCaption:title];
  [[status button]setToolTip:newer?title:@"PokéTrail · 桌面伙伴"];
  [[status button]setTitle:newer?(hasSymbol?@"↑":@"PT ↑"):(hasSymbol?@"":@"PT")];
  [self scheduleVersionCheck:v?86400.:10800.];
- if(manualCheck){
-  manualCheck=NO;
-  if(newer)[self show:nil];
-  else notify(v?@"已是最新版本":@"暂时无法检查更新",v?@"PokéTrail 2.2.1":@"请检查网络连接，稍后重试。");
+ if(!manualCheck)return;
+ if(v>releases::current){
+  installing=YES;
+  [self updateCaption:@"下载中 0%"];
+  [self requestUpdate:data package:release.mac];return;
  }
+ manualCheck=NO;
+ if(!v)[self updateFailed:data?@"版本信息未通过验证，请稍后重试。":@"请检查网络连接，稍后重试。"];
+ else notify(@"已是最新版本",@"PokéTrail 2.3.0");
 }
 -(void)prepareMenu{
  status=[[NSStatusBar systemStatusBar]statusItemWithLength:NSVariableStatusItemLength];
@@ -254,7 +317,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [menu addItem:[NSMenuItem separatorItem]];
  loginItem=menuRow(menu,@"登录时自动启用",self,@selector(login:));
  menuRow(menu,@"打开系统登录项…",self,@selector(openLogin:));
- updateItem=menuRow(menu,@"检查更新",self,@selector(manualUpdate:));
+ updateItem=menuRow(menu,@"检查并更新",self,@selector(manualUpdate:));
  menuRow(menu,@"退出并还原指针",self,@selector(quit:));
  [status setMenu:menu];
 }
@@ -262,7 +325,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  panel=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,596,492)
   styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
   backing:NSBackingStoreBuffered defer:NO];
- [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.2.1   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
+ [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.3.0   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
  auto base=[panel contentView];
  portraitView=[[Cover alloc]initWithFrame:NSMakeRect(20,289,556,184)];[base addSubview:portraitView];
  auto replay=[NSButton buttonWithTitle:@"转晕彩蛋" target:portraitView action:@selector(preview:)];
@@ -293,7 +356,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  }
  detail=caption(base,@"",NSMakeRect(22,26,238,36),12);
  [detail setTextColor:[NSColor secondaryLabelColor]];
- updateButton=[NSButton buttonWithTitle:@"检查更新" target:self action:@selector(manualUpdate:)];
+ updateButton=[NSButton buttonWithTitle:@"检查并更新" target:self action:@selector(manualUpdate:)];
  [updateButton setFrame:NSMakeRect(265,21,137,38)];[base addSubview:updateButton];
  use=[NSButton buttonWithTitle:@"启用桌面指针" target:self action:@selector(toggle:)];
  [use setFrame:NSMakeRect(406,21,174,38)];[use setKeyEquivalent:@"\r"];[base addSubview:use];
@@ -526,7 +589,9 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  if([d objectForKey:@"power"])prefs.power=clamp(int([d integerForKey:@"power"]),0,100);
  prefs.keep=[d boolForKey:@"keep"];prefs.outline=![d boolForKey:@"noBorder"];
  prefs.effects=![d boolForKey:@"simple"];prefs.autoFade=![d boolForKey:@"disableAutoFade"];
- if(!pt::load(prefs.theme)){notify(@"无法读取 3D 模型",@"请重新解压整个下载包，将 PokeTrail.app 拖入“应用程序”后打开。");[self quit:nil];return;}
+ if(!pt::load(prefs.theme)){
+  if(upgrade::restartDir&&!upgrade::restored){upgrade::marker(upgrade::restartDir,@"failed");[self quit:nil];return;}
+  notify(@"无法读取 3D 模型",@"请重新解压整个下载包，将 PokeTrail.app 拖入“应用程序”后打开。");[self quit:nil];return;}
  [self prepareMenu];[self preparePanel];[self prepareLayer];[self refill];
  [self scheduleVersionCheck:4.8];
  auto center=[[NSWorkspace sharedWorkspace]notificationCenter];
@@ -536,17 +601,27 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [center addObserver:self selector:@selector(resumeUser:) name:NSWorkspaceSessionDidBecomeActiveNotification object:nil];
  [center addObserver:self selector:@selector(blank:) name:NSWorkspaceScreensDidSleepNotification object:nil];
  [center addObserver:self selector:@selector(unblank:) name:NSWorkspaceScreensDidWakeNotification object:nil];
- if([d boolForKey:@"enabled"]||[[SMAppService mainAppService]status]==SMAppServiceStatusEnabled)[self begin];
+ if(upgrade::restartFlags>=0){
+  if(upgrade::restartFlags&1)[self begin];
+  if((upgrade::restartFlags&2)||upgrade::restored)[self show:nil];
+  upgrade::marker(upgrade::restartDir,@"started");
+  [self updateCaption:upgrade::restored?@"已恢复原版本":@"已更新至 2.3.0"];
+  if(upgrade::restored)notify(@"未能启用新版",@"已恢复之前的 PokéTrail。请检查应用程序文件夹的权限或系统提示。");
+ }else if([d boolForKey:@"enabled"]||[[SMAppService mainAppService]status]==SMAppServiceStatusEnabled)[self begin];
  else [self show:nil];
 }
 -(void)applicationWillTerminate:(NSNotification*)notification{
- closing=YES;[updateTimer invalidate];updateTimer=nil;[timer invalidate];timer=nil;[self end];
+ closing=YES;[requestTask cancel];[self endRequest];[updateTimer invalidate];updateTimer=nil;[timer invalidate];timer=nil;[self end];
  [[[NSWorkspace sharedWorkspace]notificationCenter]removeObserver:self];
 }
 @end
 
-int main(){
+int main(int argc,const char* argv[]){
  @autoreleasepool {
+  if(argc==4&&!strcmp(argv[1],"--prepare-update"))
+   return upgrade::worker([NSString stringWithUTF8String:argv[2]],atoi(argv[3]));
+  if(argc==4&&(!strcmp(argv[1],"--update-restored")||!strcmp(argv[1],"--update-complete")))
+   upgrade::resume(argv[2],argv[3],!strcmp(argv[1],"--update-restored"));
   NSApplication* app=[NSApplication sharedApplication];
   [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
   __attribute__((objc_precise_lifetime)) TrailApp* owner=[TrailApp new];
