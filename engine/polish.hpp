@@ -5,17 +5,21 @@ namespace trail {
 // clamping. Flattening a tail against the floor is not a valid contact.
 inline void shellCheck(){
  auto& m=model(Turtle);
- for(int sign:{-1,1})for(int hz:{60,144,240}){
+ for(float period:{.315f,.404f,.56f,.71f})for(int target:{3,4,5})for(int sign:{-1,1})for(int hz:{60,144,240}){
   float worstPen=0,stillPen=0,clearance=1,maxShell=0,maxHead=0,maxTail=0,peakSpeed=0,worstAge=0;
   int clipped=0,buried=0,samples=0;
   Pet p;p.cfg.theme=Turtle;p.cfg.size=62;
+  // The public gesture needs 3, 4 or 5 complete turns. Exercise each
+  // threshold, then leave time for the remaining turns and the fall.
+  p.dizzy.turns.dice=target==5?0x51f15e:target==4?0x9e3779b8:0x6d2b79f5;
   V c{512,340};
-  auto point=[&](float t){V u=dir(pi+sign*tau*min(2.f,t/.56f));return c+u*(.73f*62);};
+  auto point=[&](float t){V u=dir(pi+sign*tau*min(float(target)+.05f,t/period));return c+u*(.73f*62);};
   p.reset(point(0));V last{};float prior=0;
-  for(int j=1;j<=4*hz;j++){
+  for(int j=1;j<=8*hz;j++){
    p.advance(point(j/float(hz)),1.f/hz);
    auto& f=p.dizzy;auto& v=p.view;
-   if(!f.active()||f.age<.12f||f.age>2.02f)continue;
+   if(f.active())require(f.laps==target,"incorrect turn threshold");
+   if(!f.active()||f.age < -.085f||f.age>2.02f)continue;
    Mat bones[maxBones];m.skin(p.rig.pose,bones,v.headYaw,v.tailYaw,v.tailLift,v.detail);
    Projection cam(v,Turtle);
    float unit=themes[Turtle].unit;
@@ -47,11 +51,12 @@ inline void shellCheck(){
     samples++;
    }
   }
-  printf("flip %d @%d: clamped %d peak %.4f at %.3f tail range %.4f..%.4f shell %.4f cheek %.4f buried %d speed %.2f/s\n",sign,hz,clipped,worstPen,worstAge,clearance,maxTail,maxShell,maxHead,buried,peakSpeed);
+  printf("period %.3f flip %d turns %d @%d: clamped %d peak %.4f at %.3f tail range %.4f..%.4f shell %.4f cheek %.4f buried %d speed %.2f/s\n",period,sign,target,hz,clipped,worstPen,worstAge,clearance,maxTail,maxShell,maxHead,buried,peakSpeed);
   require(samples>hz*.66f&&buried==0&&clipped==0&&stillPen<.0001f&&peakSpeed<8.f&&
           maxTail<.065f&&maxShell<.02f&&maxHead<.026f,"shell contact or crushed curl");
  }
 }
+
 inline void angleSheet(){
  Paint g;Surface s;s.create(g,8*188,7*167);g.begin();g.clear(White,1);
  for(int j=0;j<56;j++){

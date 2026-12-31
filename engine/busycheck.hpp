@@ -2,22 +2,40 @@
 #include "qa.hpp"
 namespace trail {
 namespace wait_probe {
-inline std::atomic<int> ring{0},steady{0},holes{0};
+inline std::atomic<int> ring{0},steady{0},holes{0},releaseWrites{-1};
+inline std::atomic<bool> finishRequested{false};
 inline float scale=1;
-inline void sample(POINT origin,HDC dc,int w,int h){
+inline void sample(HCURSOR pin){
+ // Draw exactly the submitted Windows cursor, at its own native size.
+ ICONINFO ii{};require(GetIconInfo(pin,&ii)!=0,"missing native wait cursor");
  BITMAP b{};
- require(GetObjectW(GetCurrentObject(dc,OBJ_BITMAP),sizeof(b),&b)&&b.bmBits,"missing wait surface");
- auto data=static_cast<const C*>(b.bmBits);float count=0;int cx=probe::mouseX-origin.x,cy=probe::mouseY-origin.y;
+ require(GetObjectW(ii.hbmColor,sizeof(b),&b)!=0&&b.bmWidth>0&&b.bmWidth<=128,"bad wait size");
+ DeleteObject(ii.hbmColor);DeleteObject(ii.hbmMask);
+ thread_local Paint g;thread_local Surface pic;
+ int w=b.bmWidth,h=b.bmHeight;
+ if(pic.w!=w||pic.h!=h)pic.create(g,w,h);
+ require(ii.xHotspot==w/2&&ii.yHotspot==h/2,"wait hotspot moved");
+ memset(pic.bits,0,size_t(w)*h*4);
+ require(DrawIconEx(pic.dc,0,0,pin,w,h,0,nullptr,DI_NORMAL)!=0,"wait image unreadable");GdiFlush();
+ auto data=reinterpret_cast<const C*>(pic.bits);
+ int count=0;int cx=w/2,cy=h/2;
  int r=int(ceil(10*scale));
  for(int y=-r;y<=r;y++)for(int x=-r;x<=r;x++){
   if(x+cx<0||x+cx>=w||y+cy<0||y+cy>=h)continue;
   float d=(x*x+y*y)/(scale*scale);if(d<29||d>97)continue;
   C pixel=data[(cy+y)*w+cx+x];
-  if((pixel>>24)>220&&(pixel&0xffffff)==probe::activeRGB)count++;
+  if((pixel>>24)>220&&(pixel&0xffffff)==themes[Turtle].accent)count++;
  }
  bool arc=count>10*scale*scale;
  if(arc)ring++;
  if(steady&&(!arc||(data[cy*w+cx]>>24)))holes++;
+ // Commit the simulated arrow between two submitted frames. Changing
+ // loading from the driver thread mid-render can count the final busy
+ // frame as an extra restoration, even when only one restore was sent.
+ if(finishRequested.exchange(false)){
+  probe::loading=0;
+  releaseWrites=probe::waitWrites.load();
+ }
 }
 inline void run(){
  auto await=[](auto ready,const char* fault){
@@ -31,30 +49,32 @@ inline void run(){
  probe::mouseX=(info.rcMonitor.left+info.rcMonitor.right)/2;
  probe::mouseY=(info.rcMonitor.top+info.rcMonitor.bottom)/2;
  Desktop desktop;Settings cfg;cfg.theme=Turtle;cfg.size=50;
- probe::overlayFrame=sample;
+ probe::checkPin=sample;
  desktop.configure(cfg);desktop.start(nullptr);desktop.enable(true);
  await([](){return probe::frame>=3&&probe::waitWrites==2;},"wait roles not acquired");
  probe::loading=1;
- await([](){return ring>=16;},"no wait ring on DIB");
+ await([](){return ring>=16;},"no native wait ring");
  Sleep(310);steady=1;
  for(int i=0;i<10;i++){
   int n=probe::frame;probe::loading=2-(i%2);
   await([&](){return probe::frame>=n+5;},"stalled wait animation");
  }
- steady=0;probe::loading=0;
- require(holes==0&&probe::waitWrites==2,"busy-to-working flicker or cursor rewrite");
+ steady=0;finishRequested=true;
+ await([](){return releaseWrites>=0;},"wait exit not presented");
+ int writes=releaseWrites;
+ require(!holes&&writes>2&&writes<probe::frame+18,"busy-to-working gap or duplicate refresh");
  int n=probe::frame;
  await([&](){return probe::frame>=n+8;},"arrow stalled");
  Sleep(440);
  int total=ring; n=probe::frame;
  await([&](){return probe::frame>=n+4;},"stalled return");
- require(ring==total,"orphaned ring");
+ require(ring==total&&probe::waitWrites==writes+1,"orphaned ring or inactive wait role");
  desktop.enable(false);
  await([](){return probe::waitRestores==2;},"busy cursor restoration");
  probe::failWait=OCR_APPSTARTING;desktop.enable(true);
  await([](){return probe::waitRestores>=4;},"busy cursor rollback");
- desktop.shutdown();probe::overlayFrame=nullptr;
- require(probe::waitWrites==3&&probe::restore==2&&!probe::wrongRestores,"incomplete load lease");
+ desktop.shutdown();probe::checkPin=nullptr;
+ require(probe::waitWrites==writes+2&&probe::restore==2&&!probe::wrongRestores,"incomplete load lease");
  printf("PASS Windows wait / working, %d ring frames, %d gaps, release and partial rollback\n",int(ring),int(holes));
 }
 }

@@ -208,7 +208,8 @@ public:
  vector<C> pixels;
  float offX=0,offY=0,res=1;
  R bounds={},outlineBox={};int W=0,H=0;
- V eye[2]{},cheek[2]{},emit[2]{},sparkAcross[2]{},tendril[2]{};
+ float muzzleFacing=0;
+ V muzzleAxis{},mouth{},eye[2]{},cheek[2]{},emit[2]{},sparkAcross[2]{},tendril[2]{};
  float visible[2]{};
  void render(int id,const Pose& pose,View view,float size,float scale=1,V shift={}){
   auto& rig=model(id);auto& theme=themes[id];
@@ -220,6 +221,15 @@ public:
   px=size*res;
   float unit=px/theme.unit;
   Projection camera(view,id);
+  if(id==Ember){
+   // Matched points on the upper lip and lower jaw in bind space.
+   Vec top=bones[6].point({0,.403378f,.177700f});
+   Vec bottom=bones[7].point({0,.379471f,.148629f});
+   mouth=camera.apply(mix(top,bottom,.35f),view)*(size/theme.unit);
+   Vec forward=bones[6].normal({0,0,1}).unit();
+   muzzleAxis=camera.apply(top+forward,view)-camera.apply(top,view);
+   muzzleFacing=camera.z.dot(forward);
+  }
   Vec normalX=camera.x*camera.cr-camera.y*camera.sr,normalY=camera.x*camera.sr+camera.y*camera.cr,axisZ=camera.z;
   Vec key=Vec{-.42f,-.76f,.57f}.unit();
   float l=1e6f,t=1e6f,r=-1e6f,b=-1e6f;

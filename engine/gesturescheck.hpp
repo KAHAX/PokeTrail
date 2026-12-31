@@ -81,7 +81,27 @@ inline void holdQA(){
       float err=abs(wrap(m.view.yaw-Pursuit::face(d)));
       worst=max(worst,err/rad);
       V r=(m.tip-m.anchor)/float(size);
-      projection=max(projection,abs(wrap(Pursuit::face(r)-Pursuit::face(d)))/rad);
+      // The lowered grip projects below the chest, especially from
+      // the side. Measure contact against the actual fingertips in
+      // that camera and leave travel direction to the yaw check above.
+      V reference=d;
+      if(id==Ember){
+       const Rig& rig=model(id);Mat bones[maxBones];auto& v=m.view;
+       rig.skin(m.rig.pose,bones,v.headYaw,v.tailYaw,v.tailLift,v.detail);
+       float gap[2]={10,10};V hit[2];
+       for(const auto& a:rig.vertices){
+        int j=a.bone[0],k=j>=28;
+        if(!(j>=17&&j<=24||j>=28&&j<=35))continue;
+        Vec p{};
+        for(int l=0;l<4&&a.w[l];l++)p+=bones[a.bone[l]].point(a.pos)*a.w[l];
+        V q=Projection(v,id).apply(p,v)/themes[id].unit;
+        float error=(r-q).len();
+        if(error<gap[k]){gap[k]=error;hit[k]=q;}
+       }
+       require(max(gap[0],gap[1])<.087f,"finger-to-marker contact lost during drag");
+       reference=(hit[0]+hit[1])*.5f;
+      }
+      projection=max(projection,abs(wrap(Pursuit::face(r)-Pursuit::face(reference)))/rad);
       minLength=min(minLength,r.len());maxLength=max(maxLength,r.len());
       require(m.dragging&&m.hang>.985f,"drag pose released");
      }
@@ -183,11 +203,11 @@ inline void interruptQA(){
 inline void stepQA(){
  // Count impulses, then project the skinned contact of each planted foot
  // to verify the two feet take turns supporting the moving torso.
- for(int id=0;id<=Ember;id++){
+ for(int gap:{0,MaxDistance})for(int id=0;id<=Ember;id++){
   float worst=0,slip=0,dx=0,delay=0,stepDown=0;
   int clips=0,shortest=20,smallest=10;
-  for(int hz:{60,120,240})for(int size:{40,62,112})for(int power:{0,56,100}){
-   Pet p;p.cfg.theme=id;p.cfg.size=size;p.cfg.power=power;
+  for(int hz:{60,120,240})for(int size:{gap?32:40,gap?51:62,112})for(int power:{0,56,100}){
+   Pet p;p.cfg.distance=gap;p.cfg.theme=id;p.cfg.size=size;p.cfg.power=power;
    p.reset({380,450});float dt=1.f/hz;
    for(int i=0;i<hz;i++)p.advance(p.tip+V{float(size)*6.75f*dt,0},dt);
    int small=0,steps=0,prev=-1;bool up[2]{};
@@ -230,9 +250,9 @@ inline void stepQA(){
    shortest=min(shortest,steps);smallest=min(smallest,small);
    clips++;
   }
-  require(shortest>=5&&smallest==2&&slip<.43f&&stepDown<.53f&&worst<1.42f,"lost contact during sidestep");
-  printf("steps #%d x%d: settling %d, parking %d, contact drift %.3f, speed %.2f vertical %.2f, jerk %.2f\n",
-        id,clips,smallest,shortest,slip,dx,stepDown,worst);
+  require(shortest>=5&&smallest==2&&slip<.43f&&stepDown<(gap?1.f:.53f)&&worst<(gap?1.84f:1.42f),"lost contact during sidestep");
+  printf("steps #%d gap %d x%d: settling %d, parking %d, contact drift %.3f, speed %.2f vertical %.2f, jerk %.2f\n",
+        id,gap,clips,smallest,shortest,slip,dx,stepDown,worst);
  }
 }
 inline void shellQA(){

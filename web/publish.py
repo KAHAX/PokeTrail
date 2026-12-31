@@ -21,7 +21,7 @@ if not re.fullmatch(r'[1-9][0-9]{0,2}(?:\.(?:0|[1-9][0-9]{0,2})){2}', VERSION):
 SOURCE = f'PokeTrail-{VERSION}-Source.zip'
 REPOSITORY = 'https://github.com/KAHAX/PokeTrail'
 BINARIES = tuple(f'PokeTrail-{VERSION}-{kind}.zip' for kind in ('Windows', 'macOS'))
-PREVIOUS_SOURCE = 'PokeTrail-2.3.4-Source.zip'
+PREVIOUS_SOURCE = 'PokeTrail-2.3.5-Source.zip'
 # Include the six resources and the macOS thumbnails, never the entire checkout.
 DESKTOP = (
     'README.md', 'assets/*.pet', 'checks/posters/mini[0-5].png', 'docs/*.txt',
@@ -71,6 +71,7 @@ def make_source(output, tracked):
                 'engine/dizzy.hpp', 'engine/wait.hpp', 'engine/busycheck.hpp', 'mac/pinfilter.h', 'mac/main.mm', 'mac/build-mac.sh',
                 'mac/bundle.py', 'mac/build-cross.ps1', 'mac/validate.py'}
     required.update({'engine/manifest.hpp', 'engine/publisher.hpp', 'engine/install.hpp', 'mac/update.h'})
+    required.update({'engine/breath.hpp', 'engine/continuity.hpp', 'engine/layercheck.hpp', 'engine/menucheck.hpp'})
     required.update(f'assets/{n:03d}.pet' for n in (1, 4, 7, 25, 129, 151))
     required.update(f'portable/models/{i}.ptm' for i in range(6))
     required.update(f'checks/posters/mini{i}.png' for i in range(6))
@@ -98,7 +99,7 @@ def build():
         raise ValueError('Refusing to replace a linked directory')
     if DIST.exists():
         if any(DIST.iterdir()) and not any((DIST / 'download' / name).is_file()
-                                           for name in (SOURCE, PREVIOUS_SOURCE, 'PokeTrail-2.3.3-Source.zip', 'PokeTrail-2.3.2-Source.zip', 'PokeTrail-2.3.1-Source.zip', 'PokeTrail-2.3.0-Source.zip', 'PokeTrail-2.2.1-Source.zip', 'PokeTrail-2.2.0-Source.zip', 'PokeTrail-2.1.1-Source.zip', 'PokeTrail-2.1.0-Source.zip', 'PokeTrail-2.0-Source.zip', 'PokeTrail-2.0.1-Source.zip')):
+                                           for name in (SOURCE, PREVIOUS_SOURCE, 'PokeTrail-2.3.4-Source.zip', 'PokeTrail-2.3.3-Source.zip', 'PokeTrail-2.3.2-Source.zip', 'PokeTrail-2.3.1-Source.zip', 'PokeTrail-2.3.0-Source.zip', 'PokeTrail-2.2.1-Source.zip', 'PokeTrail-2.2.0-Source.zip', 'PokeTrail-2.1.1-Source.zip', 'PokeTrail-2.1.0-Source.zip', 'PokeTrail-2.0-Source.zip', 'PokeTrail-2.0.1-Source.zip')):
             raise ValueError('dist/ contains unrecognized files. Move it before building.')
         shutil.rmtree(DIST)
     downloads = DIST / 'download'
@@ -172,6 +173,9 @@ def build():
         f'/download/PokeTrail-2.3.3-Source.zip /download/{SOURCE} 302\n'
         f'/download/PokeTrail-2.3.4-Windows.zip /download/{BINARIES[0]} 302\n'
         f'/download/PokeTrail-2.3.4-macOS.zip /download/{BINARIES[1]} 302\n'
+        f'/download/PokeTrail-2.3.4-Source.zip /download/{SOURCE} 302\n'
+        f'/download/PokeTrail-2.3.5-Windows.zip /download/{BINARIES[0]} 302\n'
+        f'/download/PokeTrail-2.3.5-macOS.zip /download/{BINARIES[1]} 302\n'
         f'/download/{PREVIOUS_SOURCE} /download/{SOURCE} 302\n',
         encoding='ascii', newline='\n')
     html = (DIST / 'index.html').read_text(encoding='utf-8')

@@ -6,7 +6,7 @@
 #include "preferences.hpp"
 
 namespace trail {
-constexpr const wchar_t* appClass=L"PokeTrail.Desktop.2.3.5";
+constexpr const wchar_t* appClass=L"PokeTrail.Desktop.2.3.6";
 constexpr UINT trayMessage=WM_APP+28,restoreMessage=WM_APP+30;
 constexpr UINT_PTR updateTimer=51,pollTimer=52;
 constexpr int hotID=517;
@@ -65,13 +65,13 @@ class App {
   ni.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP|NIF_SHOWTIP;ni.uCallbackMessage=trayMessage;
   ni.hIcon=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(101),IMAGE_ICON,
    GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED);
-  wcscpy_s(ni.szTip,u.active?L"PokéTrail 2.3.5 · 桌面指针已启用":L"PokéTrail 2.3.5 · 点击打开伙伴面板");
+  wcscpy_s(ni.szTip,u.active?L"PokéTrail 2.3.6 · 桌面指针已启用":L"PokéTrail 2.3.6 · 点击打开伙伴面板");
   tray=!!Shell_NotifyIconW(NIM_ADD,&ni);
   if(tray){ni.uVersion=NOTIFYICON_VERSION_4;Shell_NotifyIconW(NIM_SETVERSION,&ni);}
  }
  void updateTray(){
   if(!tray)return;
-  wstring text=u.active?L"PokéTrail 2.3.5 · 桌面指针已启用":L"PokéTrail 2.3.5 · 桌面指针已暂停";
+  wstring text=u.active?L"PokéTrail 2.3.6 · 桌面指针已启用":L"PokéTrail 2.3.6 · 桌面指针已暂停";
   if(!u.newer.empty())text+=L" · 新版 "+u.newer+L" 可更新";
   else if(u.hotkeyWorks)text+=L"  "+u.hotkey;
   wcscpy_s(ni.szTip,text.c_str());Shell_NotifyIconW(NIM_MODIFY,&ni);
@@ -204,7 +204,7 @@ class App {
   if(locks[0].h)return true;
   if(HWND previous=earlierWindow()){
    if(!switchButton||!u.replacing){
-    u.replacing=true;show();u.tell(L"请在面板右下角切换到 2.3.5",3);return false;
+    u.replacing=true;show();u.tell(L"请在面板右下角切换到 2.3.6",3);return false;
    }
    switch(leaveEarlierVersion(previous)){
     case OldExit::Other:u.tell(L"请先退出其他位置的 PokéTrail，再启用新版",5);return false;
@@ -443,7 +443,7 @@ public:
   POINT p={};GetCursorPos(&p);auto monitor=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
   MONITORINFO info{sizeof(info)};GetMonitorInfoW(monitor,&info);auto r=info.rcWork;
   displayHz=monitorHz(monitor);scale=windowScale(monitor);int w=int(round(W*scale)),h=int(round(H*scale));
-  HWND hwnd=CreateWindowExW(WS_EX_APPWINDOW,appClass,L"PokéTrail 2.3.5 · 宝可梦 3D 指针",WS_POPUP|WS_MINIMIZEBOX|WS_SYSMENU,
+  HWND hwnd=CreateWindowExW(WS_EX_APPWINDOW,appClass,L"PokéTrail 2.3.6 · 宝可梦 3D 指针",WS_POPUP|WS_MINIMIZEBOX|WS_SYSMENU,
      (r.left+r.right-w)/2,(r.top+r.bottom-h)/2,w,h,nullptr,nullptr,instance,this);
   if(!hwnd)return 2;
   desktop.configure(u.cfg);desktop.start(hwnd);
@@ -512,7 +512,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,LPWSTR,int){
  }
  bool atLogin=a&&count==2&&!wcscmp(a[1],LoginLink::flag);
  if(a)LocalFree(a);
- Handle one(CreateMutexW(nullptr,TRUE,L"Local\\PokeTrail.Desktop.2.3.5"));
+ Handle one(CreateMutexW(nullptr,TRUE,L"Local\\PokeTrail.Desktop.2.3.6"));
  if(one.h&&GetLastError()==ERROR_ALREADY_EXISTS){
   if(atLogin||resumed)return 0;
   HWND old=FindWindowW(appClass,nullptr);

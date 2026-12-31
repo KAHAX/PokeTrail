@@ -118,6 +118,9 @@ inline void reelStep(Pet& m,int n,float hz,int scene,bool small,Trim phase={}){
   // This looping recording replays the same five-lap example. Match
   // the leading breathing pose to the time left after the last input.
   m.dizzy.turns.dice=0x51f15e;
+  // At the cut the pet has just recovered from the spin. Start that
+  // rest on cooldown as well, so no idle flame straddles the seam.
+  if(small&&m.id==Ember)m.breath.cooldown=9.f;
   int warm=int(round((small?loopFrames/loopRate-6.70f:.56f)*hz));
   for(int i=0;i<warm;i++)m.advance(p,dt);
   return;

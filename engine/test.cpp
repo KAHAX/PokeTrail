@@ -19,11 +19,14 @@
 #include "inkcheck.hpp"
 #include "releasecheck.hpp"
 #include "readingcheck.hpp"
+#include "layercheck.hpp"
+#include "menucheck.hpp"
 #include "busycheck.hpp"
 #include "phasecheck.hpp"
 #include "revision.hpp"
 #include "highlights.hpp"
 #include "polish.hpp"
+#include "continuity.hpp"
 using namespace trail;
 // Test model-space eyelids under diagonal held turns. The fish texture
 // has no eyelid joints, so only the five articulated faces are measured.
@@ -111,6 +114,7 @@ int wmain(int argc,wchar_t** argv){
  try{
   double t=seconds();library.load();fprintf(stderr,"Load %.1fms\n",(seconds()-t)*1000);
   if(argc>1&&wstring(argv[1])==L"shell")shellCheck();
+  else if(argc>1&&wstring(argv[1])==L"continuity")continuityQA();
   else if(argc>1&&wstring(argv[1])==L"release"){thresholdQA();sustainedQA();parkingQA();spacingQA();transientQA();versionQA();}
   else if(argc>1&&wstring(argv[1])==L"parking")parkingQA();
   else if(argc>1&&wstring(argv[1])==L"gap")spacingQA();
@@ -130,6 +134,8 @@ int wmain(int argc,wchar_t** argv){
   else if(argc>1&&wstring(argv[1])==L"resize"){sizeStudioQA();edgeRolesQA();}
   else if(argc>1&&wstring(argv[1])==L"held"){heldAngles();gripSheet();}
   else if(argc>1&&wstring(argv[1])==L"explorer")explorerQA();
+  else if(argc>1&&wstring(argv[1])==L"planes")planecheck::routeQA();
+  else if(argc>1&&wstring(argv[1])==L"menu")menucheck::run();
   else if(argc>1&&wstring(argv[1])==L"thumbnail")thumbnailQA();
   else if(argc>1&&wstring(argv[1])==L"flicker"){flickerReport();readingQA();trayQA();}
   else if(argc>1&&wstring(argv[1])==L"morph")morphPixelsQA();

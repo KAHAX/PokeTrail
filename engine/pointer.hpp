@@ -6,45 +6,52 @@ inline HCURSOR duplicateCursor(HCURSOR c){
 }
 struct Stencil {
  Paint g;Surface canvas;
- int n=clamp(GetSystemMetrics(SM_CXCURSOR),32,128);
+ int n;
  static constexpr int samples=4;
- Stencil(){canvas.create(g,n*samples,n*samples);}
- HCURSOR make(bool link,const Theme& theme,int code=0){
- int h=n/2;float unit=n/32.f;
- g.begin(unit*samples);g.clear();
- V center{(h+.5f)/unit,(h+.5f)/unit};
- // Keep a visible hardware fallback even if the renderer stalls. The
- // two busy roles have a hollow track, never a dot in the moving ring.
- if(code==-2){
-  g.circle(center,6.75f,theme.accent,.62f,1.f);
+ static int side(float dpi=1){
+  return clamp(max(GetSystemMetrics(SM_CXCURSOR),int(round(32*dpi))),32,128);
  }
- else if(code<0){
-  g.dot(center,1.13f,theme.accent);
- }
- else if(link)contact(g,center,4.55f,theme.accent,1,true);
- else pointerShape(g,center,theme.accent,Letter::type(code),Letter::amount(code));
- check(g.end());
- BITMAPINFO bi={};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=n;bi.bmiHeader.biHeight=-n;
- bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;bi.bmiHeader.biCompression=BI_RGB;
- uint32_t* bits=nullptr;
- HBITMAP b=CreateDIBSection(nullptr,&bi,DIB_RGB_COLORS,(void**)&bits,nullptr,0);
- if(!b||!bits)return nullptr;
- vector<BYTE> mono(((n+15)/16)*2*n,0);
- HBITMAP mask=CreateBitmap(n,n,1,1,mono.data());
- if(!mask){DeleteObject(b);return nullptr;}
- for(int j=0;j<n;j++)for(int i=0;i<n;i++){
-  int b=0,g=0,r=0,a=0;
-  for(int y=j*samples;y<(j+1)*samples;y++)for(int x=i*samples;x<(i+1)*samples;x++){
-   auto src=canvas.bits+4*(y*canvas.w+x);
-   b+=src[0];g+=src[1];r+=src[2];a+=src[3];
+ explicit Stencil(float dpi=1):n(side(dpi)){canvas.create(g,n*samples,n*samples);}
+ template<class F> HCURSOR raster(F paint){
+  int h=n/2;float unit=n/32.f;
+  g.begin(unit*samples);g.clear();
+  V center{(h+.5f)/unit,(h+.5f)/unit};
+  paint(g,center);
+  check(g.end());
+  BITMAPINFO bi={};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=n;bi.bmiHeader.biHeight=-n;
+  bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;bi.bmiHeader.biCompression=BI_RGB;
+  uint32_t* bits=nullptr;
+  HBITMAP b=CreateDIBSection(nullptr,&bi,DIB_RGB_COLORS,(void**)&bits,nullptr,0);
+  if(!b||!bits)return nullptr;
+  vector<BYTE> mono(((n+15)/16)*2*n,0);
+  HBITMAP mask=CreateBitmap(n,n,1,1,mono.data());
+  if(!mask){DeleteObject(b);return nullptr;}
+  for(int j=0;j<n;j++)for(int i=0;i<n;i++){
+   int b=0,g=0,r=0,a=0;
+   for(int y=j*samples;y<(j+1)*samples;y++)for(int x=i*samples;x<(i+1)*samples;x++){
+    auto src=canvas.bits+4*(y*canvas.w+x);
+    b+=src[0];g+=src[1];r+=src[2];a+=src[3];
+   }
+   constexpr int d=samples*samples;
+   bits[i+j*n]=(uint32_t((a+d/2)/d)<<24)|(((r+d/2)/d)<<16)|(((g+d/2)/d)<<8)|((b+d/2)/d);
   }
-  constexpr int d=samples*samples;
-  bits[i+j*n]=(uint32_t((a+d/2)/d)<<24)|(((r+d/2)/d)<<16)|(((g+d/2)/d)<<8)|((b+d/2)/d);
+  ICONINFO info={FALSE,(DWORD)h,(DWORD)h,mask,b};
+  auto cursor=CreateIconIndirect(&info);
+  DeleteObject(b);DeleteObject(mask);return cursor;
  }
- ICONINFO info={FALSE,(DWORD)h,(DWORD)h,mask,b};
- auto cursor=CreateIconIndirect(&info);
- DeleteObject(b);DeleteObject(mask);return cursor;
-}
+ HCURSOR make(bool link,const Theme& theme,int code=0){
+  return raster([&](Paint& g,V center){
+   if(link)contact(g,center,4.55f,theme.accent,1,true);
+   else pointerShape(g,center,theme.accent,Letter::type(code),Letter::amount(code));
+  });
+ }
+ // Inactive text and resize roles start on the very same dot. A
+ // one-frame role change over a label must not flash an I-beam. Once
+ // intent settles the native contact itself stretches into the glyph.
+ HCURSOR base(int role,const Theme& theme){
+  if(role<3+edgeKinds)return make(role==1,theme);
+  return raster([&](Paint& g,V p){g.circle(p,6.75f,theme.accent,.9f,1.42f);});
+ }
 };
 // Panel-only cursors. These private frames never change a system role.
 struct InkFrames {
@@ -269,15 +276,14 @@ inline int watchCursor(DWORD id,DWORD token){
 }
 class PointerLease {
  CursorPair saved;
- // Keep the normal layer's pin for each type. Only roles actually
- // touched by the taskbar preview have to be restored on the way out.
- HCURSOR normalPin=nullptr,shellPin=nullptr,waitPin=nullptr;
+ // The same normal-sized pin is installed at startup, after a shell
+ // handoff and when an oversized native frame is rejected by a driver.
+ HCURSOR pins[cursorRoles]{};
+ int side=0;
  unsigned published=0;
  void clearPins(){
-  if(normalPin)DestroyCursor(normalPin);
-  if(shellPin)DestroyCursor(shellPin);
-  if(waitPin)DestroyCursor(waitPin);
-  normalPin=shellPin=waitPin=nullptr;published=0;
+  for(auto& p:pins){if(p)DestroyCursor(p);p=nullptr;}
+  side=0;published=0;
  }
  Handle done,helper;
  bool owns=false,restoreFailed=false;
@@ -297,49 +303,55 @@ class PointerLease {
  }
 public:
  bool onPreview()const{return owns&&published;}
- bool finishPreview(){
+ bool finishPreview(unsigned keep=0){
   if(!onPreview())return true;
-  for(int i=0;i<cursorRoles;i++)if(published&(1u<<i)){
-   auto h=duplicateCursor(i>=waitRole?waitPin:normalPin);
+  for(int i=0;i<cursorRoles;i++)if(((published&~keep)&(1u<<i))!=0){
+   auto h=duplicateCursor(pins[i]);
    if(!h||!SetSystemCursor(h,cursorRole(i)))return false;
    published&=~(1u<<i);
   }
   return true;
  }
- bool publishPreview(HCURSOR cursor,int role){
+ bool publishPreview(HCURSOR cursor,int role,bool pair=false){
   if(!cursor)return false;
   if(!owns||role<0||role>=cursorRoles){DestroyCursor(cursor);return false;}
-  // SetSystemCursor consumes its argument. The staging DIB and the
-  // recovery copies never leave this process.
-  if(!SetSystemCursor(cursor,cursorRole(role)))return false;
-  published|=1u<<role;
-  return true;
+  // For a proven obstruction, a dialog may select HAND before the next
+  // present. Pre-stage the SAME pose on both roles, never a stale pet
+  // or a blank interval. Ordinary desktop/game motion needs neither.
+  pair=pair&&role<2;
+  HCURSOR mate=pair?duplicateCursor(cursor):nullptr;
+  if(pair&&!mate){DestroyCursor(cursor);return false;}
+  auto publish=[&](HCURSOR h,int slot){
+   // SetSystemCursor takes ownership. Recovery copies stay private.
+   if(!SetSystemCursor(h,cursorRole(slot)))return false;
+   published|=1u<<slot;return true;
+  };
+  if(!publish(cursor,role)){if(mate)DestroyCursor(mate);return false;}
+  if(mate&&!publish(mate,role^1))return false;
+  return finishPreview(pair?3u:1u<<role);
  }
- bool previewFallback(){
-  if(!owns)return true;
-  // This path is only for drivers that refuse a full cursor. Never
-  // insert a dot-only frame between the two normal render paths.
-  return finishPreview()&&publishPreview(duplicateCursor(shellPin),0)&&
-         publishPreview(duplicateCursor(shellPin),1);
- }
- bool acquire(const Theme& theme){
+ int pinSize()const{return side;}
+ bool sizedFor(float dpi)const{return side==Stencil::side(dpi);}
+ bool acquire(const Theme& theme,float dpi=1){
   if(!owns){
    if(restoreFailed){release();if(restoreFailed)return false;}
    saved.load();
    if(!saved.ok()||!startBackup()){release();return false;}
   }
-  // Keep all morphs in a single presentation. Windows can change roles
-  // between presents, even several times on a single word.
+  // Keep independent unmodified copies. Windows consumes each
+  // submitted handle, including the ones used to retire an override.
   try{
-   Stencil stencil;
+   Stencil stencil(dpi);
    clearPins();
-   normalPin=stencil.make(false,theme,-1);
-   shellPin=stencil.make(false,theme);
-   waitPin=stencil.make(false,theme,-2);
-   if(!normalPin||!shellPin||!waitPin){release();return false;}
+   side=stencil.n;
+   for(int i=0;i<cursorRoles;i++){
+    pins[i]=i==0||i==1||i==waitRole?stencil.base(i,theme):
+            duplicateCursor(pins[i>=waitRole?waitRole:0]);
+    if(!pins[i]){release();return false;}
+   }
    owns=true;
    for(int i=0;i<cursorRoles;i++){
-    HCURSOR h=duplicateCursor(i>=waitRole?waitPin:normalPin);
+    HCURSOR h=duplicateCursor(pins[i]);
     if(!h||!SetSystemCursor(h,cursorRole(i))){release();return false;}
    }
   }catch(...){release();return false;}

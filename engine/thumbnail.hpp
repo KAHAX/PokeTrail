@@ -113,7 +113,7 @@ class PreviewBitmap {
   b.biSize=sizeof b;b.biWidth=n;b.biHeight=-n;b.biPlanes=1;b.biBitCount=32;
   color=CreateDIBSection(nullptr,&info,DIB_RGB_COLORS,reinterpret_cast<void**>(&bits),nullptr,0);
   if(!color||!bits){clear();return false;}
-  vector<BYTE> binary(size_t(n)*n/8,0);
+  vector<BYTE> binary(((n+15)/16)*2*n,0);
   mask=CreateBitmap(n,n,1,1,binary.data());
   if(!mask){clear();return false;}
   side=n;smallFrames=0;return true;
@@ -140,7 +140,7 @@ public:
  POINT hot()const{return {hx,hy};}
  // Crop transparent margins, not the silhouette. The model and its
  // shadow, FX and pointer are already premultiplied in the same DIB.
- bool capture(const Surface& frame,int tipX,int tipY,bool& changed){
+ bool capture(const Surface& frame,int tipX,int tipY,bool& changed,int centered=0){
   changed=false;
   if(!frame.bits||tipX<0||tipY<0||tipX>=frame.w||tipY>=frame.h)return false;
   const auto data=reinterpret_cast<const C*>(frame.bits);
@@ -156,13 +156,20 @@ public:
   if(r-l<5||b-t<5)return false;
   int n=(max(r-l+1,b-t+1)+2+31)&~31;
   if(n>1024)return false;
-  // Retain a high-water mark through turns, arm swings and fast flicks.
-  // Repeated changes of cursor dimensions can restart driver composition.
-  if(side<=n+64)smallFrames=0;
-  if(side>=n&&(side<=n+64||++smallFrames<90))n=side;
+  if(centered){
+   // A standalone contact retains exactly the system cursor dimensions
+   // and hotspot, even on monitors scaled to 125% or 175%.
+   n=centered;
+   if(n<1||n>128||tipX-l>n/2||tipY-t>n/2||r-tipX>=n-n/2||b-tipY>=n-n/2)return false;
+  }else{
+   // Retain a high-water mark through turns, arm swings and fast flicks.
+   // Repeated changes of cursor dimensions can restart driver composition.
+   if(side<=n+64)smallFrames=0;
+   if(side>=n&&(side<=n+64||++smallFrames<90))n=side;
+  }
   if(!allocate(n))return false;
-  int x=clamp(hx<0?side/2:hx,tipX-l+1,side-2-(r-tipX));
-  int y=clamp(hy<0?side/2:hy,tipY-t+1,side-2-(b-tipY));
+  int x=centered?side/2:clamp(hx<0?side/2:hx,tipX-l+1,side-2-(r-tipX));
+  int y=centered?side/2:clamp(hy<0?side/2:hy,tipY-t+1,side-2-(b-tipY));
   if(hx!=x||hy!=y)changed=true;
   hx=x;hy=y;
   int ox=tipX-hx,oy=tipY-hy;
@@ -196,30 +203,33 @@ public:
 struct PreviewCursor {
  PreviewBitmap image;
  int active=-1;
- bool failed=false;
+ bool failed=false,settled=false,paired=false;
  double last=-1,verifyAt=-1;
- void reset(){active=-1;last=verifyAt=-1;failed=false;}
- bool compose(PointerLease& lease,const Surface& frame,int x,int y,int role,double now){
+ void reset(){active=-1;last=verifyAt=-1;failed=settled=paired=false;}
+ bool compose(PointerLease& lease,const Surface& frame,int x,int y,int role,double now,int centered=0,bool pair=false){
   if(!lease.inUse()||failed||role<0||role>=cursorRoles)return false;
   // Desktop already paces the render to the active monitor. A second
   // 60 Hz clock makes the pet judder on a 120/144/165/240 Hz display.
   // Coalesce only duplicate reports within the same display frame.
-  if(active==role&&now-last<.002)return true;
+  pair=pair&&!centered&&role<2;
+  if(active==role&&paired==pair&&now-last<.002)return true;
   last=now;
   int prior=image.size();
   bool changed=false;
-  if(image.capture(frame,x,y,changed)){
-   bool check=active!=role||prior!=image.size()||now>=verifyAt;
-   bool same=!changed&&active==role;
-   if((same||lease.publishPreview(image.make(),role))&&(!check||image.intact(systemShape(role)))){
+  if(image.capture(frame,x,y,changed,centered)){
+   bool retained=paired==pair&&(active==role||(pair&&active>=0&&active<2));
+   bool check=!retained||prior!=image.size()||now>=verifyAt;
+   bool same=!changed&&retained;
+   if((same||lease.publishPreview(image.make(),role,pair))&&
+      (!check||(image.intact(systemShape(role))&&(!pair||image.intact(systemShape(role^1)))))){
     if(check)verifyAt=now+.32;
-    active=role;return true;
+    paired=pair;active=role;return true;
    }
   }
   // Do not hide the regular layer if the driver rejected or resized
   // the cursor. Restore the full-size contact and stop retrying until exit.
-  active=-1;failed=true;
-  if(!lease.previewFallback())lease.release();
+  active=-1;paired=false;failed=true;
+  if(!lease.finishPreview())lease.release();
   return false;
  }
 };

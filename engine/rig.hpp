@@ -50,7 +50,7 @@ inline Joint periodic(const Joint& a,const Joint& b,const Joint& c,const Joint& 
 // Small additive offsets on animated joints, all expressed in model space.
 // yaw about Z, pitch about X (positive looks down), roll about Y.
 struct Articulation {
- float headPitch=0,headRoll=0,hips=0,withdraw=0;
+ float headPitch=0,headRoll=0,hips=0,withdraw=0,breathe=0,chest=0,neck=0,jaw=0;
  float step=0,beat=0,slap=0,paddle=0;
  Vec toe[4]{};float flex[4]{};
  float earPitch=0,earBend=0,earTilt=0,earEnd=0;
@@ -222,19 +222,34 @@ struct LegChain{
  void solve(Mat& upper,const Pose& pose,int i,Vec ds,float flex,float unit,bool front){
   first=i;knee=upper*Mat::local(pose[i+1]);paw=knee*Mat::local(pose[i+2]);
   Vec a=upper.point({}),b=knee.point({}),c=paw.point({});
-  Vec old=c-a,step=ds*unit,reach=old+step;
+  Vec old=c-a,step=ds*unit;
+  float span=old.len();
+  if(span<unit*.0001f)return;
+  Vec base=old*(1.f/span);
+  // Keep a bent leg from collapsing through the hip. Discarding a
+  // whole solve at minimum reach popped the ankle back to its bind
+  // position for one frame on short-legged rigs.
+  float fold=-step.dot(base);
+  if(fold>0){
+   float range=span*.605f;
+   float safe=fold/sqrt(sqrt(1+sq(sq(fold/range))));
+   step+=base*(fold-safe);
+  }
+  Vec reach=old+step,dir=reach.unit();
   float l=(b-a).len(),r=(c-b).len(),d=reach.len();
-  if(d<unit*.021f||old.len()<unit*.021f)return;
-  Vec dir=reach.unit(),base=old.unit();
   Vec side=b-a-base*base.dot(b-a);
   // A soft pole is only needed for the almost straight pairs on the
   // quadruped. No sign change when the elbow travels through centre.
   Vec pole{0,front?1.f:-1.f,0};
   float strength=sat(step.len()/(.049f*unit));
   Vec bend=side+pole*(unit*.012f*strength);
-  bend=(bend-dir*dir.dot(bend)).unit();
+  // Transport the knee around the shortest arc. Orthogonal projection
+  // onto the new plane would reverse its side at a near-right angle.
+  bend=bend-base*base.dot(bend);
+  bend=(bend-(base+dir)*(dir.dot(bend)/(1+base.dot(dir)))).unit();
   float along=(l*l-r*r+d*d)/(2*d);
-  float high=sqrt(max(.000001f,l*l-along*along));
+  float h2=l*l-along*along;
+  float high=sqrt(.5f*(h2+sqrt(h2*h2+sq(.00048f*unit*unit))));
   Vec target=a+dir*along+bend*high;
   // Feather the transition into an extended leg. Small changes to a
   // near-straight limb must not cause an abrupt knee bend.
@@ -409,9 +424,10 @@ struct Rig{
      float share=(id==Turtle||id==Karp)?1.f:((id==Mew||id==Ember)?.50f:.66f);
      joint.orient(share*headYaw,add.headPitch,add.headRoll);break;
     }
-    case 8:joint.orient(.15f*headYaw);break;
-    case 9:joint.orient(.19f*headYaw);break;
-    case 10:joint.orient(.16f*headYaw);break;
+    case 3:if(id==Ember)joint.orient(0,add.jaw);break;
+    case 8:joint.orient(.15f*headYaw,add.breathe);break;
+    case 9:joint.orient(.19f*headYaw,add.chest);break;
+    case 10:joint.orient(.16f*headYaw,add.neck);break;
     case 11:joint.orient(add.hips);break;
     case 4:{
      int j=i==(id==Pika?6:7)?0:1;

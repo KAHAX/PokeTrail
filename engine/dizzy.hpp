@@ -265,10 +265,9 @@ struct Dizzy {
   // a convincing, fast first lap. Preserve the usual close-range gaze.
   float aim=0;
   if(active()){
-   if(exit>0||busy||interrupted||(dot-spot).len()>max(2.25f*size,1.68f*radius+.57f*size))
-    exit=sat(exit+dt*(busy||interrupted?6.9f:4.8f));
-   if(exit>0&&(dot-spot).len()>size*1.35f)
-    spot+=(p.feet-spot)*(1-exp(-dt*12.f));
+   // A pointer move must never drag a fallen body across the desktop.
+   // Only a deliberate button / wheel action may shorten the recovery.
+   if(exit>0||busy||interrupted)exit=sat(exit+dt*6.9f);
    guide=spot;aim=(1-ease(exit))*(1-smooth(1.48f,1.98f,age));
   }else if(turns.arc.age>0&&turns.quiet<.046f){
    const auto& a=turns.arc;
@@ -293,6 +292,31 @@ struct Dizzy {
   down=fade*fall*(1-up);
   lock=fade*smooth(-.19f,.42f,age)*(1-smooth(1.539f,1.97f,age));
   lights=fade*smooth(.085f,.37f,elapsed)*(1-smooth(1.465f,1.81f,age));
+ }
+ // The contact marker is always live. Freeze only the locomotion
+ // target during the tumble, then resume with an eased, distance-aware
+ // run to the current pointer. Never replay the intervening mouse path.
+ V target{},from{};
+ float recovery=0,runTime=0;
+ bool separated=false;
+ V track(V dot,V diff,float size,float dt){
+  if(active()){
+   if(!separated)target=dot;
+   from=target;separated=true;recovery=runTime=0;
+   return {};
+  }
+  if(!separated){target=dot;return diff;}
+  if(runTime<=0){
+   float distance=(dot-from).len()/size;
+   runTime=clamp(.17f+distance*.033f,.17f,1.24f);
+   if(interrupted)runTime=min(runTime,.48f);
+  }
+  V prior=target;
+  recovery+=dt;
+  float u=sat(recovery/runTime);
+  if(u>=1){separated=false;target=dot;}
+  else target=mix(from,dot,Pursuit::walkTime(u));
+  return target-prior;
  }
  void pose(const Rig& m,Pose& q,int id)const{
   if(!active()||hold<.00001f)return;
@@ -403,9 +427,17 @@ struct Dizzy {
    // two feet paddle in opposition on a shell, and one ear twitch.
    float after=at(age,.86f,.198f)*down;
    if(id==Turtle){
+    // Lift the curled tip before the shell starts to turn over.
+    // The base clears the floor first. The softer end follows a beat later.
+    float sweep=at(age,.188f,.150f)*smooth(-.148f,.028f,age)*fade;
+    d.curl[0]+=side*.239f*sweep;
+    d.lift[0]+=.248f*sweep;
+    d.lift[1]+=.144f*at(age,.209f,.123f)*h;
     float rollOver=at(age,.36f,.131f)+at(age,1.763f,.145f);
     d.curl[0]+=side*.56f*rollOver*fade;
     d.lift[0]+=.22f*rollOver*fade;
+    // Keep the tip off the ground as the hind feet take the load again.
+    d.lift[0]+=.087f*at(age,1.891f,.113f)*h;
     d.paddle=after*.221f*sin(25*age);
     v.fall+=.036f*after*sin(19*age);
    }else if(id==Pika||id==Bulb||id==Mew){

@@ -85,17 +85,18 @@ inline void cheekArcs(Paint& g,const Body& body,const View& view,V origin,float 
   g.bolt(bolt,4,CheekFlash::yellow,light,w);
  }
 }
-inline void Pet::paint(Paint& g,bool hardware,int slot){
- if(!initial)return;
- auto paintTip=[&](){
-  if(hardware||cfg.keep)return;
+inline void Pet::paintContact(Paint& g)const{
+  if(!initial||cfg.keep)return;
   if(waiting.visible())waiting.paint(g,tip,themes[id].accent);
   else if(letter.u==0&&linkAmount>.001f){
    contact(g,tip,mix(3.87f,4.55f,linkAmount),themes[id].accent);
    g.dot(tip,1.73f,0x352532,.86f*linkAmount);
   }
   else pointerShape(g,tip,themes[id].accent,letter.form,letter.u);
- };
+}
+inline void Pet::paint(Paint& g,bool hardware,int slot){
+ if(!initial)return;
+ auto paintTip=[&](){if(!hardware)paintContact(g);};
  if(opacity<.002f){paintTip();return;}
  float old=g.opacity;g.opacity*=opacity;
  auto transform=g.transform();V dst=anchor*g.scale+V{transform._31,transform._32};
@@ -123,12 +124,14 @@ inline void Pet::paint(Paint& g,bool hardware,int slot){
  if(id==Karp){
   // A small contact shadow gives the three beats of the original floor
   // motion a stationary reference. It follows the footprint, not the fins.
-  float size=drawSize(),lift=wheel.fold()*sq(sin(.5f*wheel.angle()));
-  V floor=placed+V{.041f*turn.x,.293f+.061f*lift}*size;
-  float span=(.366f+.085f*abs(turn.x))*(1-.14f*lift)*size;
+  float size=drawSize(),roll=wheel.fold()*sq(sin(.5f*wheel.angle()));
+  float hop=sat((fishFloor-placed.y)/(.30f*size));
+  V floor=placed+V{.041f*turn.x,.293f+.061f*roll}*size;
+  floor.y+=fishFloor-anchor.y;
+  float span=(.366f+.085f*abs(turn.x))*(1-.14f*roll-.22f*hop)*size;
   for(int j=0;j<5;j++){
    float k=1-.143f*j;
-   g.ellipse(floor,span*k,.058f*k*size,0x291820,.043f*(1-.4f*lift)*(1-dizzy.hold));
+   g.ellipse(floor,span*k,.058f*k*size,0x291820,.043f*(1-.4f*roll-.53f*hop)*(1-dizzy.hold));
   }
  }
  body.draw(g,placed,slot);
@@ -150,6 +153,13 @@ inline void Pet::paint(Paint& g,bool hardware,int slot){
   }
  }
  if(cfg.effects){
+  if(id==Ember){
+   V lip=placed+body.mouth;
+   breath.paint(g,lip,drawSize());
+   if(anim.type==Act::Look)
+    FireBreath::puff(g,lip,body.muzzleAxis,body.muzzleFacing,drawSize(),anim.age,
+                     (1-hang)*(1-wheel.fold())*(1-dizzy.hold));
+  }
   if(view.charge>.001f)cheekArcs(g,body,view,placed,drawSize());
   for(auto& fx:sparks)puff(g,fx,id,themes[id].accent);
   if(anim.type==Act::Dizzy){

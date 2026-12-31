@@ -20,6 +20,7 @@ inline void cursorQA(){
  CursorPair old;
  C base=probe::getCenter(old.arrow);
  require(base==probe::savedArrow&&probe::getCenter(old.link)==probe::savedHand&&probe::getCenter(old.beam)==probe::savedBeam,"private role baseline");
+ probe::watchInk=true;
  Desktop d;Settings s;d.configure(s);d.start(nullptr);
  for(int lap=0;lap<2;++lap){
   int nr=probe::restore;
@@ -34,22 +35,32 @@ inline void cursorQA(){
    probe::hit=0;
   }
   int count=probe::beamChanges,arrows=probe::nset,marks=probe::inkChanges;
-  require(probe::beamHeight>=2,"missing native text centre");
-  probe::watchInk=true;probe::textArea=true;
-  await([&](){return probe::markExtent>=15;},"I-beam never extended");
+  int baseWidth=probe::markExtent;
+  require(baseWidth>=11&&probe::beamHeight==baseWidth,"missing native text centre");
+  probe::textArea=true;
+  await([&](){return probe::markExtent>=baseWidth*1.5f;},"I-beam never extended");
   require(probe::inkCenter==s.colors().accent,"beam lost its centre colour");
   int mid=probe::inkChanges;
+  Sleep(285);
+  int stable=probe::beamChanges;
+  for(int k=0;k<5;k++){
+   int start=probe::frame;
+   probe::misses=2;
+   await([&](){return probe::frame>=start+5;},"typing intermission");
+  }
+  require(stable==probe::beamChanges&&arrows==probe::nset,"settled I-beam rewritten while typing");
   probe::textArea=false;
-  await([&](){return probe::markExtent>0&&probe::markExtent<=9&&probe::inkChanges>mid+1;},"dot never came back");
+  await([&](){return probe::markExtent==baseWidth&&probe::inkChanges>mid+1&&probe::activeRGB==s.colors().accent;},"dot never came back");
   require(probe::inkChanges>=marks+5,"text cursor skipped the transition");
-  require(probe::beamChanges==count&&probe::nset==arrows,"morph rewrote a system role");
-  probe::watchInk=false;
+  Sleep(240);stable=probe::nset;Sleep(125);
+  require(stable==probe::nset&&probe::beamChanges>count&&probe::beamHeight==baseWidth,
+          "inactive beam or dot not released");
   d.enable(false);
   await([&](){return probe::restore>nr&&probe::activeRGB==base&&!probe::beamHeight;},"restoration");
  }
  // A partial native swap must restore all system cursor roles.
  int restored=probe::beamRestores;
- probe::rejectShape=true;d.enable(true);
+ probe::watchInk=false;probe::rejectShape=true;d.enable(true);
  await([&](){return probe::beamRestores>restored&&!probe::beamHeight&&probe::activeRGB==base;},"incomplete lease did not roll back");
  probe::textArea=false;d.enable(false);
  s.keep=true;d.configure(s);

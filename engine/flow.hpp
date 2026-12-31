@@ -112,6 +112,8 @@ inline void handoff(){
   V before=fast.anchor,hot=fast.tip,contact=hot-V{24,-9};
   fast.eventAt(Event::Down,0,contact);
   require((fast.anchor-before).len()<.1f&&(fast.tip-hot).len2()==0,"fast click rewound the cursor");
+  require(fast.sparks.empty()&&fast.anim.type!=Act::Press,"premature tap");
+  fast.eventAt(Event::Up,0,contact);
   require(fast.sparks.size()==1&&(fast.sparks.front().p-contact).len2()==0,"misplaced tap");
   printf("handoff #%d",id);
   for(int phase=0;phase<7;phase++){

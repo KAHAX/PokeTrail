@@ -2,8 +2,131 @@
 #include "pursuit.hpp"
 #include "rig.hpp"
 namespace trail {
-// Contact schedule for the slow side step and the two small braking steps.
-// Positions are in units of one pet diameter, independent of DPI and zoom.
+// Convert a step on the desktop into ground travel plus a small
+// change in the bend of the supporting leg. At a shallow camera pitch
+// a depth-only stride barely moves vertically on the screen.
+inline Vec footTarget(V step,float yaw,float pitch,bool front,float contact){
+ float c=cos(yaw),s=sin(yaw);
+ float depth=step.y*1.34f;
+ float residual=step.y-depth*sin(pitch);
+ float limit=(front?.032f:.055f)*(1-.38f*smooth(.0f,.04f,residual));
+ float rise=residual/sqrt(sqrt(1+sq(sq(residual/limit))));
+ return Vec{c*step.x-s*depth,-s*step.x-c*depth,-rise*contact};
+}
+// The pointer never waits for the animal. A short walk and a running
+// catch share one approach clock, even if the drag starts mid-stride.
+struct Approach{
+ V start{},travel{},launch{};
+ float phase=1,duration=.26f,amount=0,weight=0,motion=0;
+ Damped transfer;
+ bool active=false;
+ int count=2;
+ void startAt(int id,V body,V tip,V velocity,float size,float space,bool drag){
+  start=body;
+  launch=velocity/sqrt(1+velocity.len2()/sq(size*46.f));
+  float depth=id==Ember?.51f:id==Bulb?.26f:.32f;
+  float side=id==Ember?.20f:id==Bulb?.44f:.35f;
+  travel=(tip-body)/size+V{signf(body.x-tip.x)*side,-depth};
+  float span=travel.len();
+  amount=smooth(.025f,.52f,span);
+  float room=smooth(.02f,.75f,space/size);
+  duration=.204f+.062f*sat(span)+.118f*room;
+  if(id==Mew)duration*=.91f;
+  count=span>.97f?3:2;
+  phase=0;active=true;
+  motion=drag?1.f:smooth(.55f,2.9f,velocity.len()/size);
+  transfer={motion};weight=1-motion;
+ }
+ float progress()const{return Pursuit::walkTime(phase);}
+ float close()const{return smooth(.36f,.81f,phase);}
+ void advance(bool holding,bool drag,float dt){
+  if(!active)return;
+  phase=sat(phase+dt/duration);
+  if(drag&&motion<1){
+   // When a press turns into a drag mid-step, start with zero blend
+   // velocity so neither the body nor its support foot jumps tracks.
+   transfer.to(1,43.f,.997f,dt);
+   motion=sat(transfer.x);
+  }
+  weight=holding?1-motion:weight*exp(-dt*36.f);
+  if(phase>=1||(!holding&&weight<.0001f)){active=false;weight=0;}
+ }
+ V stepTo(V anchor,V goal,float contact)const{
+  if(!active)return mix(anchor,goal,contact);
+  float t=phase*duration;
+  V takeoff=start+launch*(t/sqrt(1+sq(t/.058f)));
+  // Stay on the chase path until the reaching step. Only then line up
+  // the skinned hand with the live marker. Carry in the launch velocity.
+  V chase=mix(takeoff,anchor,smooth(0,.38f,phase));
+  V reach=mix(chase,goal,smooth(.29f,.985f,phase));
+  return mix(reach,mix(takeoff,goal,progress()),weight);
+ }
+ float step(Articulation& a,int id,float yaw)const{
+  if(weight<=0||amount<=0||id>Ember)return 0;
+  float bar=phase*count,raise=0;
+  for(int j=0;j<(id==Bulb?4:2);j++){
+   bool front=j>=2;
+   int order=(j&1)^int(travel.x<0)^int(front);
+   float tick=bar-(front?.066f:0);
+   int k=order+2*int(floor((tick-order)*.5f));
+   float f=sat(tick-k);
+   float lo=k<2?0.f:(k-.5f)/count,hi=k<0?0:k>=count-2?1.f:(k+1.5f)/count;
+   float t=mix(Pursuit::walkTime(lo),Pursuit::walkTime(hi),smooth(.046f,.94f,f));
+   V d=travel*(t-progress());
+   d*=1/sqrt(1+d.len2()/sq(front?.093f:.164f));
+   float lift=k<0||k>=count?0:sq(sin(pi*f))*amount;
+   float up=front?.055f:.087f;
+   a.toe[j]+=(footTarget(d,yaw,.18f,front,1-.55f*lift)+Vec{0,-.016f*lift,up*lift})*weight;
+   a.flex[j]-=.204f*weight*lift;
+   if(!front)raise+=lift;
+  }
+  return raise*weight;
+ }
+};
+
+// The fingers stay on the grab point. The supporting legs keep taking
+// steps underneath them, with cadence measured from actual travel.
+struct CarrySteps{
+ Damped blend,x,y,stride,reach[2];
+ float phase=.125f;
+ void tick(V velocity,float size,float dt,bool dragging){
+  float speed=velocity.len()/size;
+  float w=dragging?smooth(.20f,1.38f,speed):0.f;
+  blend.to(w,dragging?32.f:28.f,.98f,dt);
+  V d=velocity/max(.22f*size,velocity.len());
+  x.to(d.x,29.f,.92f,dt);y.to(d.y,29.f,.92f,dt);
+  if(!dragging&&blend.x<.001f)return;
+  float cadence=1.09f+4.64f*(1-exp(-.213f*speed));
+  // Match the velocity of a supporting paw to the ground. At high
+  // speeds shorten its contact time instead of stretching the leg.
+  stride.to(min(.249f,speed/(tau*cadence)),36.f,.93f,dt);
+  phase=cycle(phase+dt*cadence);
+  for(int i=0;i<2;i++){
+   float r=-cos(tau*(phase+cadence*.017f-(i?.034f:0)))*stride.x;
+   float limit=i?.085f:.143f;
+   reach[i].to(r/sqrt(sqrt(1+sq(sq(r/limit)))),92.f,.945f,dt);
+  }
+ }
+ float apply(Articulation& a,int id,float yaw,float pitch,float amount)const{
+  float w=amount*sat(blend.x);
+  if(id>Ember||w<.001f)return 0;
+  V forward{x.x,y.x};
+  float lift=0;
+  for(int j=0;j<(id==Bulb?4:2);j++){
+   bool front=j>=2;
+   int offset=(j&1)^int(front);
+   float t=phase+offset*.5f-(front?.034f:0);
+   float h=sq(max(0.f,sin(tau*t)));
+   float along=reach[front].x*(offset?-1.f:1.f)*(id==Ember?.91f:1.f);
+   Vec target=footTarget(forward*along,yaw,pitch,front,1-h);
+   a.toe[j]+=(target+Vec{0,0,h*(front?.055f:.081f)})*w;
+   a.flex[j]-=.224f*w*h;
+   if(!front)lift+=h;
+  }
+  return lift*w;
+ }
+};
+// Contact schedule for walking home and the two small braking steps.
 struct Footwork{
  struct Foot{
   Damped x,y,z,flex;
@@ -40,7 +163,7 @@ struct Footwork{
   // with the follow speed slider at either end.
   float delay=.825f*(1.73f/mix(19.f,57.f,tightness))-.010f;
   float u=p.movingHome?(p.parkTime-delay)/p.parkDuration:0.f;
-  int steps=2+int((id==Bulb?4.6f:3.5f)*p.stepAmount);
+  int steps=p.parkSteps;
   float bar=u*steps;
   int first=p.landing.x>p.stance.x?0:1;
   for(int j=0;j<(id==Bulb?4:2);++j){
@@ -63,11 +186,21 @@ struct Footwork{
     float envelope=smooth(.008f,.29f,p.stepAmount)*(1-smooth(.975f,1.185f,u));
     float lift=k<0||k>=steps?0:sq(sin(pi*f))*p.stepAmount;
     float height=front?.042f:id==Bulb?.069f:.077f;
+    height+=p.gripFloor*(front?.008f:.016f);
     float raise=lift*height;
     float toe=lift*cos(pi*f);
     tilt=lift*(-.174f+.219f*cos(pi*f));
     float yaw=p.yaw.a;
-    ds=Vec{dx*cos(yaw)+.012f*lift*s,-dx*sin(yaw)-.025f*lift,raise}*envelope;
+    float dy=0;
+    if(p.gripFloor>0){
+     // Keep the planted paw behind the hip as it walks diagonally
+     // uphill. A lateral-only correction makes the body slide upwards.
+     float line=mix(p.plan(id,lo).y,p.plan(id,hi).y,phase);
+     float dy0=line-(p.feet.y-p.origin.y)/size;
+     dy=p.gripFloor*dy0/sqrt(sqrt(1+sq(sq(dy0/(front?.073f:.110f)))));
+    }
+    ds=footTarget({dx,dy},yaw,.16f+.14f*p.cam,front,1-.63f*lift);
+    ds=(ds+Vec{.012f*lift*s,-.025f*lift,raise})*envelope;
     if(!front){
      ground+=lift;shift-=s*lift;pass+=s*toe;
     }

@@ -68,10 +68,30 @@ struct PoseEditor {
   Vec end=restore(original,55,{.244f,.271f,.304f});
   point(55,end,{-.016f,-.111f,.194f});
  }
- // Pull both shoulders forward, bend the elbows and let the three
- // fingertips curl independently around the same tiny target.
+ // Bake a two-link reach into joint space. The knees keep the original
+ // ankles and sole orientations while the hips sit back; the same solve
+ // keeps the two hands on opposite sides of the marker.
+ void reachPair(int j,Vec target,Vec pole){
+  Vec a=pivot(j),b=pivot(j+1),c=pivot(j+2),ray=(target-a).unit();
+  float u=(b-a).len(),v=(c-b).len();
+  float d=clamp((target-a).len(),abs(u-v)+.0001f,u+v-.0001f);
+  float t=(u*u-v*v+d*d)/(.00001f+2*d);
+  Vec bend=(pole-ray*pole.dot(ray)).unit();
+  lead(j,j+1,a+ray*t+bend*sqrt(max(0.f,u*u-t*t)));
+  lead(j+1,j+2,a+ray*d);
+ }
  void grasp(float curl,bool edge=false){
-  bend(3,2);bend(4,-4);bend(5,edge?-29.f:-11.f);bend(6,edge?-19.f:17.f);
+  Vec foot[]={pivot(39),pivot(43)};
+  Quat sole[]={r[39],r[43]};
+  place(2,pivot(2)+Vec{0,.007f,-.027f});
+  for(int k=0;k<2;k++){
+   int j=37+4*k;
+   reachPair(j,foot[k],{k?-.17f:.17f,-1,0});
+   rotate(j+2,sole[k]*inverse(r[j+2]));
+  }
+  bend(3,edge?22.f:43.f);bend(4,edge?12.f:21.f);
+  bend(5,edge?-36.f:-18.f);bend(6,edge?-26.f:-22.f);
+  bend(45,12);bend(46,8);bend(48,-8);
   if(edge){
    // A higher line of sight clears the knuckles as the hands go
    // over the top or bottom edge. The flame still reads in plan view.
@@ -85,23 +105,20 @@ struct PoseEditor {
   }
   for(int j:{14,25}){
    float s=j==14?1.f:-1.f;
-   if(edge)shrink(j+1,1.057f);
-   lead(j,j+1,{s*.062f,-.057f,.308f});
-   lead(j+1,j+2,{s*(.095f-(edge?.045f:.021f)*curl),-.114f,edge?.301f:.277f});
-   lead(j+2,j+3,{s*(.091f-(edge?.061f:.04f)*curl),-.175f,.284f});
-   Vec u=(pivot(j+6)+pivot(j+10))*.5f;
-   point(j+3,u-pivot(j+3),Vec{s*(.006f-(edge?.019f:.029f)*curl),-.052f,.013f});
-   // Curl towards the palm, keeping the claws visible in profile.
+   lead(j,j+1,edge?Vec{s*.048f,-.131f,.230f}:Vec{s*.070f,-.143f,.157f});
+   shrink(j+1,edge?1.125f:1.12f);
+   reachPair(j+1,edge?Vec{s*.037f,-.238f,.197f}:Vec{s*(.084f-.036f*curl),-.176f,.064f},
+             {s*.95f,.22f,0});
+   Vec u=(pivot(j+6)+pivot(j+8)+pivot(j+10))*(1.f/3);
+   point(j+3,u-pivot(j+3),edge?Vec{-s*.022f,-.056f,-.019f}:Vec{-s*(.003f+.020f*curl),-.036f,-.044f});
    for(int k=0;k<3;k++){
     int a=j+5+2*k;
     Vec t=pivot(a+1)-pivot(a);
-    point(a,t,mix(t.unit(),Vec{-s*.87f,-.50f,(1-k)*.14f},curl*(edge?.32f:.52f)));
-    bend(a+1,0,-s*7*curl,-s*24*curl);
+    point(a,t,mix(t.unit(),Vec{-s*.64f,-.53f,-.55f},curl*.62f));
+    bend(a+1,4*curl,s*7*curl,-s*13*curl);
    }
    bend(j+4,10*curl,0,-s*14*curl);
   }
-  bend(37,-15,7);bend(38,28);bend(39,-20);
-  bend(41,-24,-7);bend(42,22);bend(43,-11);
  }
  void dragon(){
   closed();

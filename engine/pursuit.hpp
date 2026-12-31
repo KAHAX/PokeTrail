@@ -44,12 +44,14 @@ struct Pursuit {
  Heading yaw;
  Chase spring;
  Damped engagement,nod,bank,followThrough,camera,height,restSide,restLift,rotor,tug,turnForce;
- Damped reachX,reachY;
+ float plantedAfterGrip=0,gripFloor=0,plantLift=0;
+ V releasePoint{};
  // Stop, observe, then transfer weight around the front support. The
  // turn is interruptible; it never owns or filters the pointer itself.
  static constexpr float pause=.685f;
  V origin,stance,landing;
  float settleHeight=0;
+ int parkSteps=2;
  float attention=0,parkTime=0,parkDuration=1,fromYaw=0,arc=0,stepAmount=0,plant=0;
  bool movingHome=false;
  static V fore(float a,int id){
@@ -63,6 +65,15 @@ struct Pursuit {
   stepAmount=sat(max(distance*1.18f,abs(arc)/2.25f));
   landing=(dest-mouse)/size;settleHeight=height.x;
   parkDuration=.445f+.352f*stepAmount+(id==Bulb?.032f:0)*stepAmount+.045f*sat((abs(arc)-1.75f)/pi);
+  // A wide diagonal return needs more footfalls, especially for small
+  // pets. Extend the walk without stretching either leg past its reach.
+  float extra=clamp(distance-1.08f,0.f,2.35f);
+  parkDuration+=.405f*extra;
+  parkSteps=2+int((id==Bulb?4.6f:3.5f)*stepAmount+extra*3.08f);
+  if(gripFloor>.99f){
+   int climb=min(2,int(1.68f*abs(landing.y-stance.y)));
+   parkSteps+=climb;parkDuration+=.072f*climb;
+  }
  }
  // Integrate a cosine acceleration ramp into a constant walking speed.
  // Keeping this space curve separate from time lets both the stance foot
@@ -117,15 +128,37 @@ struct Pursuit {
   shift=home(id,side);
   restSide.x=side.y>0?.485f+rise(id)+.086f:0.f;
   restLift.x=parkingLift(id,side);
-  guide=feet=p+V{shift.x,restSide.x}*size;
   V ray=restingRay(id,side);
-  reachX.x=ray.x;reachY.x=ray.y;
+  guide=feet=p+V{shift.x,restSide.x}*size+ray*space;
   shift+=ray*(space/size);
+ }
+ // Hand a released grip back to locomotion at its visible footing.
+ // Let the arms settle before the normal walking planner takes over.
+ void release(int id,V body,V mouse,float size,V side){
+  // Use the resting projection for the entire walk back. Otherwise
+  // camera settling alone pulls the body upwards without a footstep.
+  plantLift=rise(id)+.086f+parkingLift(id,side);
+  guide=feet=body+V{0,plantLift*size};
+  shift=(body-mouse)/size;
+  lag={};spring={};worldVelocity={};movingHome=false;attention=1;
+  stillAge=pause-.216f;plantedAfterGrip=.216f;gripFloor=1;releasePoint=mouse;
  }
  // Integrate in physical seconds. No pattern recognition, saved mouse
  // paths or separate arc/straight modes. The character has a world-space
  // footing. The pointer can move within reach without moving that footing.
  void update(int id,V side,V p,V dp,float size,float dt,float tightness,bool drag,float sleepy=0,float faceRest=0,V center={},float searching=0,float carryTurn=0,float space=0){
+  // Mouse-up reports can arrive one sample before the motion stops.
+  // Keep small settling corrections out of the braking and turning logic.
+  if(!drag&&plantedAfterGrip>0&&(p-releasePoint).len()<max(4.f,size*.14f))dp={};
+  // Growing spacing can flip the parking side near the top edge.
+  // Change the ground origin and its projection together, including
+  // both planned footprints. Never feed this rebase into the spring.
+  if(gripFloor==1&&!drag&&dp.len2()<.0001f){
+   float next=rise(id)+.086f+parkingLift(id,side);
+   float dy=next-plantLift;plantLift=next;
+   guide.y+=dy*size;feet.y+=dy*size;
+   if(movingHome){stance.y+=dy;landing.y+=dy;}
+  }
   const V initial=feet;
   int parts=max(1,int(ceil(dt*240.f)));
   const float h=dt/parts;
@@ -136,6 +169,9 @@ struct Pursuit {
    if(movingHome&&(p-origin).len()>.043f*size)movingHome=false;
   }
   if(drag)movingHome=false;
+  if(drag||distance>.01f)plantedAfterGrip=0;
+  if(gripFloor>0&&(drag||distance>.01f||gripFloor<1||(!movingHome&&plantedAfterGrip<=0&&attention<.01f)))
+   gripFloor=max(0.f,gripFloor-dt*5.25f);
   restYaw=idleFacing(id,side);
   // Apply spacing to the support point, never to the live hotspot.
   // The same reach is used for a moving stroke and the final side-step.
@@ -172,11 +208,17 @@ struct Pursuit {
    // its bearing while the legs wind down and the ears come to rest.
    attention=max(attention,smooth(.13f,.94f,focus));
    restSide.to(side.y>0?.485f+rise(id)+.086f:0.f,19.f,.96f,h);
-   restLift.to(drag?0.f:parkingLift(id,side)*(1-focus),11.f,1.f,h);
-   V destination=mouse+V{rest.x,restSide.x}*size;
+   plantedAfterGrip=max(0.f,plantedAfterGrip-h);
+   if(plantedAfterGrip<=0)restLift.to(drag?0.f:parkingLift(id,side)*(1-focus),11.f,1.f,h);
+   // Move the actual support point for the extra diagonal distance.
+   // Both the gait and the banking springs now see the whole journey.
+   V destination=mouse+V{rest.x,restSide.x}*size+parking*space;
    if(!movingHome&&!drag&&stillAge>=pause&&attention>.014f)
     stepAside(id,mouse,destination,size);
    if(movingHome){
+    // A released grip can still be restoring the final few pixels of
+    // spacing as the first paw lifts. Update the landing, not the root.
+    landing=mix(landing,(destination-mouse)/size,1-exp(-h*19.f));
     parkTime+=h;
     attention*=1.f-smooth(.35f,.99f,progress())*(1-exp(-h*11.f));
    }
@@ -201,11 +243,11 @@ struct Pursuit {
    }
    // Even within comfortable reach, allow a little weight transfer so
    // that a gentle nudge never leaves the character planted indefinitely.
-   float carry=.54f*focus*smooth(.07f,.34f,activity);
+   float carry=plantedAfterGrip>0?0.f:.54f*focus*smooth(.07f,.34f,activity);
    guide+=pull*(min(1.f,.365f/max(.01f,norm))*carry*h);
    // Keep the parking pose stable even when resting above an edge.
    range+=softReturn*max(.0f,(destination-mouse).len()/size-extra-.482f);
-   if(gap>range*size){
+   if(plantedAfterGrip<=0&&gap>range*size){
     float excess=gap-range*size;
     float softness=1-exp(-h*(24+155*smooth(0,.248f,excess/size)));
     guide+=pull*((excess/gap)*softness);
@@ -271,6 +313,7 @@ struct Pursuit {
    float toRest=Heading::distance(yaw.a,restYaw,pref);
    float toGoal=Heading::distance(yaw.a,goal,abs(yaw.v)>1.f?yaw.v:pref);
    float target=yaw.a+mix(toRest,toGoal,intent);
+   if(plantedAfterGrip>0)target=yaw.a;
    if(movingHome){
     target=angleAt((parkTime+.038f)/parkDuration);
    }
@@ -305,14 +348,7 @@ struct Pursuit {
    followThrough.to(angularVelocity,16.f,.75f,h);sweep=followThrough.x;
    bank.to(angularVelocity,21.f,.82f,h);lean=bank.x;
    float regard=movingHome?attention*(1-ease(progress())):observe;
-   // A moving stroke gets its spacing from the physical lead above.
-   // As the feet walk home, transfer that distance onto the resting
-   // diagonal. Both axes share the same eased slider value, including
-   // during a grip or when the character changes side at a screen edge.
-   float parked=movingHome?walkTime(progress()):1-smooth(.014f,.90f,regard);
-   float reach=drag?0.f:parked*(1-focus);
-   reachX.to(parking.x*reach,24.f,1.f,h);
-   reachY.to(parking.y*reach,24.f,1.f,h);
+   if(plantedAfterGrip>0)continue;
    camera.to(max(focus,max(regard*.74f,travelling*.76f)),18.f,.94f,h);
    cam=sat(camera.x);
    float low=max(0.f,rise(id)+(id==Mew?.084f:0)-.58f*length);
@@ -321,8 +357,8 @@ struct Pursuit {
   worldVelocity=(feet-initial)/dt;
   chasing=focus>.13f;
   marching=!chasing&&steps>.23f;
-  shift=(feet-p)/size-V{0,rise(id)-height.x+.086f*(1-cam)+restLift.x};
-  shift+=V{reachX.x,reachY.x}*extra;
+  float lift=rise(id)-height.x+.086f*(1-cam)+restLift.x;
+  shift=(feet-p)/size-V{0,mix(lift,plantLift,ease(gripFloor))};
  }
 };
 }

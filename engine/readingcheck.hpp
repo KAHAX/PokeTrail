@@ -71,26 +71,28 @@ inline void thumbnailQA(){
  constexpr float scales[]={1.f,1.25f,1.5f,1.75f,2.f};
  int checked=0;
  probe::TrialScheme scheme;scheme.reset(0);probe::trial=&scheme;
- int small=0,full=0;
+ int full=0,handSize=0;
  {
   PointerLease lease;
-  require(lease.previewFallback()&&!scheme.writes,"preview without pointer ownership");
+  require(lease.finishPreview()&&!scheme.writes,"preview without pointer ownership");
   for(int id=0;id<Count;id++){
    require(lease.acquire(themes[id]),"could not lease preview roles");
+   Stencil stencil;
+   auto handImg=stencil.make(true,themes[id]);
+   C handInk=probe::getCenter(handImg,true);
+   DestroyCursor(handImg);
    auto measure=[&](int index){
     int extent=0;
-    require(probe::getCenter(scheme.slots[index],true,nullptr,&extent)==themes[id].accent,"wrong preview colour");
+    C center=probe::getCenter(scheme.slots[index],true,nullptr,&extent);
+    require(center==(index==1?handInk:themes[id].accent),"wrong preview colour");
     return extent;
    };
-   small=measure(0);
+   full=measure(0);handSize=measure(1);
    auto beam=scheme.slots[2];
-   int start=scheme.writes;
-   require(lease.previewFallback(),"preview pin");
-   full=measure(0);
-   require(lease.onPreview()&&measure(1)==full&&full>=9&&full>=3*small&&scheme.writes==start+2&&
-           beam==scheme.slots[2]&&lease.safe(),"thumbnail kept a tiny dot or reinstalled roles");
-   require(lease.finishPreview()&&!lease.onPreview()&&measure(0)==small&&measure(1)==small&&
-           scheme.writes==start+4&&beam==scheme.slots[2],"preview exit did not return to the normal overlay");
+   int beamSize=measure(2),edgeSize=measure(3),start=scheme.writes;
+   require(full>=11&&handSize>=full&&beamSize>=9&&edgeSize>=9&&lease.safe(),"native cursor is only a speck");
+   require(lease.finishPreview()&&!lease.onPreview()&&measure(0)==full&&measure(1)==handSize&&
+           scheme.writes==start&&beam==scheme.slots[2],"ordinary motion reinstalled a cursor");
    // Ask Windows to rasterize the created HCURSOR at its true size
    // and compare every pixel using the physical hotspot, never a
    // manually resized preview. Exercise drag, movement and role changes.
@@ -116,7 +118,9 @@ inline void thumbnailQA(){
      int hx=x-region.x,hy=y-region.y;
      int prior=scheme.writes;
      require(cursor.compose(lease,frame,hx,hy,hand,t),"native transfer failed");
-     require(scheme.writes==prior+1,"skipped refresh or published an intermediate pin");
+     bool changedRole=n==10||n==14;
+     require(scheme.writes==prior+1+int(changedRole),"unexpected cursor refresh");
+     if(changedRole)require(measure(hand?0:1)==(hand?full:handSize),"pose stranded on inactive role");
      HCURSOR pic=scheme.slots[hand?1:0];
      auto hot=cursor.image.hot();int size=cursor.image.size();
      require(size<=sample.w&&cursor.image.intact(pic)&&scheme.slots[2]==beam,"bad cursor metadata");
@@ -144,14 +148,14 @@ inline void thumbnailQA(){
          int(round(m.tip.y*scale))-region.y,i,.50+i*.01)&&cursor.image.intact(scheme.slots[i]),
          "edge pointer shape changed layers");
     }
-    require(lease.finishPreview()&&measure(2)==small&&measure(3)==small,"edge pin not restored");
+    require(lease.finishPreview()&&measure(2)==beamSize&&measure(3)==edgeSize,"edge pin not restored");
     beam=scheme.slots[2];
     probe::getCenter(scheme.slots[waitRole],true,nullptr,nullptr,themes[id].accent);
     scheme.delayRole=0;scheme.failuresLeft=1;
     cursor.reset();
     auto& frame=frames.draw(m,region,scale,false);
     require(!cursor.compose(lease,frame,int(round(m.tip.x*scale))-region.x,
-            int(round(m.tip.y*scale))-region.y,false,1.)&&measure(0)==full&&measure(1)==full,
+            int(round(m.tip.y*scale))-region.y,false,1.)&&measure(0)==full&&measure(1)==handSize,
             "a refused native cursor left a missing tip");
    }
    lease.release();
@@ -160,16 +164,17 @@ inline void thumbnailQA(){
   }
   for(int role:{0,1}){
    require(lease.acquire(themes[Turtle]),"preview failure case setup");
+   require(lease.publishPreview(duplicateCursor(scheme.slots[role]),role),"stage preview rollback");
    scheme.delayRole=role;scheme.failuresLeft=1;
-   require(!lease.previewFallback(),"ignored a failed shell cursor write");
+   require(!lease.finishPreview(),"ignored a failed shell cursor write");
    lease.release();
    require(!lease.restoreError()&&visibleRoles()&&probe::getCenter(scheme.slots[0])==probe::savedArrow&&
            probe::getCenter(scheme.slots[1])==probe::savedHand,"partial preview update did not recover");
   }
  }
  probe::trial=nullptr;
- printf("PASS XAML, tray, restore, %d edges, %d -> %d px contact, %d native frames, %d pets at %zu rates x %zu DPIs\n",
-        contacts,small,full,checked,Count,std::size(rates),std::size(scales));
+ printf("PASS XAML, tray, restore, %d edges, %d/%d px native dot/link, %d native frames, %d pets at %zu rates x %zu DPIs\n",
+        contacts,full,handSize,checked,Count,std::size(rates),std::size(scales));
 }
 inline void readingQA(){
  // An older user's sleep preference must not disable reading or naps.

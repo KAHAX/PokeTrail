@@ -15,6 +15,14 @@ if "%1"=="icon" (
  ..\bin\makeicon.exe
  exit /b
 )
+if "%1"=="local" (
+ if not exist ..\bin\local mkdir ..\bin\local
+ rc /nologo /d TRAIL_LOCAL /c 65001 /fo ..\bin\local\art.res art.rc
+ if errorlevel 1 exit /b 1
+ cl %FLAGS% /DTRAIL_LOCAL main.cpp ..\bin\local\art.res /Fe:..\bin\local\PokeTrail.exe /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTINPUT:trail.manifest /OPT:REF /OPT:ICF /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /CETCOMPAT
+ if errorlevel 1 exit /b 1
+ exit /b 0
+)
 rc /nologo /c 65001 /fo ..\bin\art.res art.rc
 if errorlevel 1 exit /b 1
 if "%1"=="test" (

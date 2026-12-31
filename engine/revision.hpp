@@ -167,20 +167,22 @@ inline void edgeRolesQA(){
   auto c=probe::privateCursor(nullptr,probe::edgeIds[i]);
   require(systemEdge(c)==edgePin(i),"wrong native resize direction");
  }
+ probe::watchInk=true;
  Settings s;s.theme=Ember;s.size=56;
  Desktop d;d.configure(s);d.start(nullptr);d.enable(true);
  await([&](){return probe::frame>2&&probe::resizes[4]>0;},"native edge lease");
  int n=probe::frame,idle=probe::edgeExtent[4];
- require(idle>=2,"native resize fallback is empty");
- probe::watchInk=true;
+ require(idle>=9,"native resize fallback is too small");
  for(int i:{0,2,1,3,4,0}){
   int before=probe::resizes[i],base=probe::frame;
   probe::sized=i;
-  await([&](){return probe::frame-base>=8&&probe::markExtent>=(i==2||i==3?11:13);},"edge did not extend on the DIB");
+  await([&](){return probe::frame-base>=8&&probe::markExtent>=idle*(i==2||i==3?1.22f:1.50f);},"edge did not extend on the native plane");
   require(probe::inkCenter==s.colors().accent&&probe::edgeColor[i]==s.colors().accent,"edge changed hue");
-  require(probe::resizes[i]==before,"animation reinstalled a system role");
+  Sleep(200);int stable=probe::resizes[i];Sleep(90);
+  require(stable>before&&probe::resizes[i]==stable,"edge churned while stationary");
   probe::sized=-1;
-  await([&](){return probe::markExtent>0&&probe::markExtent<=9;},"stale direction over the arrow");
+  await([&](){return probe::markExtent==idle&&probe::activeRGB==s.colors().accent&&probe::edgeExtent[i]==idle;},"stale direction over the arrow");
+  Sleep(175);
  }
  probe::watchInk=false;
  require(probe::edgeExtent[0]==idle&&probe::edgeColor[0]==s.colors().accent&&probe::activeRGB==s.colors().accent,"native fallback changed");

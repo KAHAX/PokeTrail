@@ -110,7 +110,7 @@ constexpr int savedRoles=int(std::size(roleIds));
 struct TrialScheme {
  HCURSOR slots[savedRoles]{};
  int blankOnReload=0,writes=0,refused=0,delayRole=-1,failuresLeft=0;
- bool rejectReload=false;
+ bool rejectReload=false,shrinkOnce=false;
  static HCURSOR blank(){
   BYTE mask[128],ink[128]{};memset(mask,0xff,sizeof(mask));
   return CreateCursor(GetModuleHandleW(nullptr),0,0,32,32,mask,ink);
@@ -128,6 +128,24 @@ struct TrialScheme {
  ~TrialScheme(){for(auto h:slots)if(h)DestroyCursor(h);}
 };
 inline thread_local TrialScheme* trial=nullptr;
+// Observe the displayed cursor without writing to the desktop or
+// compositing the test copy a second time into the app's own DIB.
+inline thread_local TrialScheme submitted;
+inline thread_local int sampledRole=0;
+inline void (*checkPin)(HCURSOR)=nullptr;
+// A desktop fixture may opt in to real, private HCURSORs on the render
+// thread. Never publish fixture frames to the user's cursor scheme.
+inline TrialScheme* desktopTrial=nullptr;
+inline void (*beforeSample)()=nullptr;
+inline bool denyPosition=false,transparentFrame=false;
+inline bool missInfo=false;
+inline bool exclusive=false;
+inline int modeChecks=0;
+inline HRESULT mode(QUERY_USER_NOTIFICATION_STATE* state){
+ ++modeChecks;*state=exclusive?QUNS_RUNNING_D3D_FULL_SCREEN:QUNS_BUSY;return S_OK;
+}
+inline HCURSOR applicationShape=nullptr;
+inline C centerInk=0;
 inline thread_local int failedReads=0;
 inline BOOL drawSample(HDC dc,int x,int y,HICON icon,int w,int h,UINT frame,HBRUSH brush,UINT flags){
  if(failedReads>0){failedReads--;SetLastError(ERROR_SUCCESS);return FALSE;}
@@ -147,6 +165,11 @@ inline BOOL apply(HCURSOR h,DWORD id){
    trial->failuresLeft--;DestroyCursor(h);return FALSE;
   }
   if(trial->refused&(1<<i)){DestroyCursor(h);return FALSE;}
+  if(trial->shrinkOnce){
+   trial->shrinkOnce=false;
+   auto scaled=static_cast<HCURSOR>(CopyImage(h,IMAGE_CURSOR,32,32,0));
+   DestroyCursor(h);h=scaled;require(h!=nullptr,"simulate scaled driver");
+  }
   trial->replace(i,h);return TRUE;
  }
  for(int i=0;i<5;i++)if(id==roles[i]){
@@ -161,7 +184,10 @@ inline BOOL apply(HCURSOR h,DWORD id){
  if(id==OCR_WAIT||id==OCR_APPSTARTING){
   if(failWait==int(id)){failWait=-1;DestroyCursor(h);return FALSE;}
   if(getCenter(h)==(id==OCR_WAIT?0x3867ab:0x823abc))waitRestores++;
-  else{getCenter(h,true,nullptr,nullptr,activeRGB);waitWrites++;}
+  else{
+   if(!checkPin)getCenter(h,true,nullptr,nullptr,activeRGB);
+   waitWrites++;
+  }
  }
  if(id==OCR_IBEAM){
   if(rejectShape.exchange(false)){DestroyCursor(h);return FALSE;}
@@ -173,12 +199,19 @@ inline BOOL apply(HCURSOR h,DWORD id){
  if(id==OCR_HAND){
   C c=getCenter(h);
   if(c==savedHand)linkRestores++;
-  else if(c!=activeRGB)wrongRestores++;
+  else{
+   int diameter=0;getCenter(h,false,nullptr,&diameter);
+   if(c==savedArrow||c==savedBeam||c==activeRGB||diameter<11)wrongRestores++;
+  }
  }
  if(id==OCR_NORMAL){
   C c=getCenter(h);activeRGB=c;
   bool matched=c!=savedArrow&&c!=savedHand&&c!=savedBeam&&(c<0x174861||c>0x174865);
   if(matched)nset++;else{restore++;if(c!=savedArrow)wrongRestores++;}
+ }
+ if(checkPin||watchInk)for(int i=0;i<savedRoles;i++)if(roleIds[i]==id){
+  auto c=static_cast<HCURSOR>(CopyImage(h,IMAGE_CURSOR,0,0,0));
+  require(c!=nullptr,"cannot read back submitted cursor");submitted.replace(i,c);break;
  }
  DestroyCursor(h);return TRUE;
 }
@@ -199,6 +232,7 @@ inline POINT (*syntheticMouse)()=nullptr;
 inline void (*overlayFrame)(POINT,HDC,int,int)=nullptr;
 inline std::atomic<int> positionMiss{0};
 inline BOOL location(POINT* p){
+ if(denyPosition){SetLastError(ERROR_ACCESS_DENIED);return FALSE;}
  if(positionMiss>0){positionMiss--;return FALSE;}
  *p=syntheticMouse?syntheticMouse():POINT{mouseX,mouseY};return TRUE;
 }
@@ -214,44 +248,44 @@ inline HWND foregroundWindow(){return foreground;}
 inline BOOL cursorClip(RECT* r){*r=confined?RECT{530,410,531,411}:RECT{-8192,-8192,8192,8192};return TRUE;}
 inline BOOL guiInfo(DWORD,GUITHREADINFO* info){info->hwndCaret=caret?foreground:nullptr;return TRUE;}
 inline BOOL info(CURSORINFO* ci){
+ if(beforeSample)beforeSample();
+ if(missInfo){SetLastError(ERROR_SUCCESS);return FALSE;}
  int edge=sized;
  if(suppressed){ci->flags=CURSOR_SUPPRESSED;ci->hCursor=nullptr;return TRUE;}
  if(misses>0){misses--;ci->flags=0;ci->hCursor=nullptr;ci->ptScreenPos={mouseX,mouseY};return TRUE;}
  // Deliberately stale role coordinates. Only GetCursorPos is current.
- ci->flags=CURSOR_SHOWING;ci->hCursor=privateCursor(nullptr,loading==2?IDC_APPSTARTING:loading==1?IDC_WAIT:edge>=0?edgeIds[edge]:textArea?IDC_IBEAM:overLink?IDC_HAND:IDC_ARROW);ci->ptScreenPos={mouseX-53,mouseY+76};return TRUE;
+ int busy=loading.load();
+ sampledRole=busy==2?9:busy==1?8:edge>=0?3+edge:textArea?2:overLink?1:0;
+ ci->flags=CURSOR_SHOWING;ci->hCursor=applicationShape?applicationShape:privateCursor(nullptr,MAKEINTRESOURCEW(roleIds[sampledRole]));ci->ptScreenPos={mouseX-53,mouseY+76};return TRUE;
 }
 inline SHORT key(int k){return hit==k?SHORT(0x8000):0;}
-inline BOOL raw(PCRAWINPUTDEVICE,UINT,UINT){return TRUE;}
+inline BOOL raw(PCRAWINPUTDEVICE,UINT,UINT){
+ if(desktopTrial)trial=desktopTrial;
+ return TRUE;
+}
 inline BOOL show(HWND,HWND,int,int,int,int,UINT flags){
  require((flags&SWP_NOACTIVATE)!=0,"surface stole activation");
  if(flags&SWP_SHOWWINDOW)showCalls++;
  return TRUE;
 }
-inline BOOL present(HWND h,HDC,POINT* where,SIZE* s,HDC source,POINT*,COLORREF,BLENDFUNCTION*,DWORD){
- if(IsWindowVisible(h)||s->cx<4||s->cy<4||s->cx>4096||s->cy>4096)return FALSE;
- // Read the actual composed overlay at the physical hotspot. Measure
- // the new colour contour independently of the native fallback handle.
- if(watchInk){
+inline BOOL present(HWND h,HDC,POINT* where,SIZE* s,HDC source,POINT*,COLORREF,BLENDFUNCTION* blend,DWORD){
+ if(desktopTrial){
+  transparentFrame=blend&&blend->SourceConstantAlpha==0;
   BITMAP b{};
-  require(GetObjectW(GetCurrentObject(source,OBJ_BITMAP),sizeof(b),&b)&&b.bmBits,"missing cursor DIB");
-  auto pixel=[&](int x,int y){
-   x+=mouseX-where->x;y+=mouseY-where->y;
-   if(x<0||y<0||x>=s->cx||y>=s->cy)return C(0);
-   return static_cast<const C*>(b.bmBits)[y*s->cx+x];
-  };
-  C center=pixel(0,0);
-  int extent=0;
-  if((center>>24)>228&&(center&0xffffff)==activeRGB){
-   int i=sized;
-   for(int d=-64;d<=64;d++){
-    int x=i<0||i==1?0:d;
-    int y=i==0||i==4?0:i==3?-d:d;
-    C c=pixel(x,y);
-    if((c>>24)>200&&(c&0xffffff)==activeRGB)extent=max(extent,2*abs(d)+1);
-   }
+  int x=mouseX-where->x,y=mouseY-where->y;
+  centerInk=0;
+  if(GetObjectW(GetCurrentObject(source,OBJ_BITMAP),sizeof(b),&b)&&b.bmBits&&x>=0&&y>=0&&x<s->cx&&y<s->cy)
+   centerInk=static_cast<const C*>(b.bmBits)[y*b.bmWidth+x];
+ }
+ if(IsWindowVisible(h)||s->cx<4||s->cy<4||s->cx>4096||s->cy>4096)return FALSE;
+ if(checkPin||watchInk){
+  auto pin=submitted.slots[sampledRole];
+  if(pin&&checkPin)checkPin(pin);
+  if(pin&&watchInk){
+   int extent=0;
+   inkCenter=getCenter(pin,false,nullptr,&extent);
+   if(markExtent.exchange(extent)!=extent)inkChanges++;
   }
-  inkCenter=center&0xffffff;
-  if(markExtent.exchange(extent)!=extent)inkChanges++;
  }
  if(overlayFrame)overlayFrame(*where,source,s->cx,s->cy);
  frame++;return TRUE;
@@ -267,6 +301,7 @@ inline BOOL present(HWND h,HDC,POINT* where,SIZE* s,HDC source,POINT*,COLORREF,B
 #define GetForegroundWindow trail::probe::foregroundWindow
 #define WindowFromPoint trail::probe::windowAt
 #define GetShellWindow trail::probe::shellWindow
+#define SHQueryUserNotificationState trail::probe::mode
 #define GetClipCursor trail::probe::cursorClip
 #define GetGUIThreadInfo trail::probe::guiInfo
 #define GetAsyncKeyState trail::probe::key
@@ -281,6 +316,7 @@ inline BOOL present(HWND h,HDC,POINT* where,SIZE* s,HDC source,POINT*,COLORREF,B
 #undef GetForegroundWindow
 #undef GetShellWindow
 #undef WindowFromPoint
+#undef SHQueryUserNotificationState
 #undef GetClipCursor
 #undef GetGUIThreadInfo
 #undef RegisterRawInputDevices
