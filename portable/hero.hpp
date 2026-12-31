@@ -37,7 +37,11 @@ struct Showcase {
    float f=(play-.61f)/.26f;
    m.sample(q,560,f,smooth(0,.16f,f)*(1-smooth(.74f,.99f,f))*(i==Mew?.18f:.67f)*(1-act));
   }
-  if(i==Mew){
+  if(i==Mimikyu){
+    float u=sat(hop/.91f);
+    m.sample(q,550,u,smooth(0,.15f,u)*(1-smooth(.75f,1.f,u)));
+    m.sample(q,461,cycle(time),act);
+  }else if(i==Mew){
     for(int foot=0;foot<2;foot++){
       float u=(kickTime-(foot?second:0.f))/.27f;
       if(u<=0||u>=1)continue;
@@ -50,11 +54,11 @@ struct Showcase {
    constexpr float weight[]={.64f,.255f,.38f,.54f};
    m.sample(q,550,sat(hop/.52f),weight[i]*jump);
   }
-  const float angle[]={-30,-28,-25,-32,-17,-52};
+  const float angle[]={-30,-28,-25,-32,-17,-52,-2};
   View v;
   v.yaw=(angle[i]+3.4f*sin(time*1.24f)+24*yaw.x)*rad;
-  v.pitch=(i==Mew?.027f:.080f)+.014f*cos(time)+.045f*look.x;
-  v.fire=time;v.rim=max(2.f,size*.021f);
+  v.pitch=(i==Mimikyu?.008f:i==Mew?.027f:.080f)+.014f*cos(time)+.045f*look.x;
+  v.fire=time;v.rim=i==Mimikyu?max(1.f,size*.006f):max(2.f,size*.021f);
   v.roll=(i==Mew?.045f*cos(time*2):.0f)+.065f*jump+.03f*act;
   if(fish){fishView(v);v.yaw=-1.04f+.105f*sin(time*1.76f)+.52f*yaw.x;v.roll=.055f*sin(time*3.2f)+jump*.21f;}
   life.apply(v,i,.69f);
@@ -72,7 +76,7 @@ struct Showcase {
     if(i==Pika||i==Ember||i==Mew)v.yaw=mix(v.yaw,-1.23f,fold);
     rollPose(i,q,v,fold,phase,rotation.bearing);
     v.charge*=1-fold;
-    constexpr float offset[]={.15f,-.109f,-.009f,-.006f,.024f,.10f};
+    constexpr float offset[]={.15f,-.109f,-.009f,-.006f,.024f,.10f,.024f};
     center=fold*offset[i];v.zoom*=1.f-.11f*fold;
   }
   body.render(i,q,v,size);

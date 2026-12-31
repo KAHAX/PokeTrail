@@ -57,7 +57,7 @@ struct WheelMotion {
    age+=h;quiet+=h;
    impulse*=exp(-h*8.f);pressure.to(sat(impulse),31,.99f,h);
    if(state==State::Pull){
-    constexpr float velocity[]={2.83f,3.21f,2.70f,2.71f,2.68f,2.21f};
+    constexpr float velocity[]={2.83f,3.21f,2.70f,2.71f,2.68f,2.21f,2.68f};
     float startTime=id==Turtle?0.f:id==Karp?.010f:id==Mew?.092f:.073f;
     // The turtle draws its limbs inward while already twisting.
     float ratio=smooth(startTime,startTime+(id==Turtle?.025f:.075f),age);

@@ -1,4 +1,4 @@
-"""Supply both macOS slices in bin/. Put six original thumbnails in checks/posters/."""
+"""Supply both macOS slices in bin/. Put seven thumbnails in checks/posters/."""
 from pathlib import Path
 import plistlib,struct,shutil
 base=Path(__file__).resolve().parents[1]
@@ -13,7 +13,7 @@ plist=dict(CFBundleExecutable='PokeTrail',CFBundleIdentifier='space.poketrail.cu
            LSMinimumSystemVersion='13.0',NSHighResolutionCapable=True,NSPrincipalClass='NSApplication',
            LSUIElement=True,NSSupportsAutomaticGraphicsSwitching=True,LSMultipleInstancesProhibited=True)
 (out/'Info.plist').write_bytes(plistlib.dumps(plist))
-for i in range(6):
+for i in range(7):
     for path in (base/'portable/models'/f'{i}.ptm',base/'checks/posters'/f'mini{i}.png'):
         shutil.copyfile(path,res/path.name)
 # The ICO already contains original transparent PNGs. Only wrap the slices.

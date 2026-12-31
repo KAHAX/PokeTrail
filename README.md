@@ -2,7 +2,7 @@
 
 **[下载桌面端源码 ZIP](https://github.com/KAHAX/PokeTrail/archive/refs/heads/main.zip)** · [在线体验与应用下载](https://poketrail.pages.dev/) · [Windows 使用说明](docs/windows.txt) · [Mac 使用说明](docs/macos.txt)
 
-六只伙伴在桌面上跟着鼠标跑、飞或跳。Windows 和 macOS 共用骨骼、材质、动作与跟随算法。网页的 3D 体验使用同一套引擎。
+六只伙伴在桌面上跟着鼠标跑、飞或跳。Windows 和 macOS 共用骨骼、材质、动作与跟随算法。网页的 3D 体验使用同一套引擎。当前 macOS 源码另含第七只伙伴「谜拟丘」，可在面板或爪印菜单中切换。
 
 网站页脚的「源码」会在新标签页打开本仓库。点击上方「下载桌面端源码 ZIP」或选择 **Code → Download ZIP**，即可获取 Windows 和 macOS 源码、模型、缩略图、构建脚本和说明。要开发网页，请用 Git 克隆完整仓库。此项目是非官方同人作品，请仅在获得相关素材使用许可的范围内使用。
 
@@ -59,6 +59,23 @@ open release/PokeTrail.app
 - **登录与退出**　设置一次后，进入当前账户时会在后台显示伙伴。3D 动画需要应用运行，系统的登录画面、锁屏和安全桌面沿用原指针。先关闭登录选项，再退出应用，便能恢复原来的使用方式。手动添加的登录项也需手动移除。
 - **发行状态**　Windows 未用商业发布者证书签名。Mac 安装包仅做了本地临时签名，未使用 Apple Developer ID，未经公证，也没有在 Mac 真机上验证。系统可能阻止打开。请核实来源并参阅 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。部分 Mac 系统保留原箭头，伙伴仍可跟随。
 - **预览**　Windows 窗口和网页可按 1 到 6 选择角色。按住左键慢慢移动，滚动滚轮，或在彩色区域绕着伙伴连续快速画圈。点击面板的「转晕彩蛋」可重复演示，不会改变系统设置。Windows 可用 Ctrl + Alt + F10 暂停或启用，若冲突，以面板底部显示为准。
+
+### macOS 谜拟丘模型
+
+仓库已包含模型和缩略图。需要修改模型时，可在项目根目录使用 Blender 5.3 重新生成。脚本会更新 `portable/models/6.ptm` 和校验表，并将可编辑的模型与预览图输出到 `bin/`。
+
+~~~sh
+blender -b --factory-startup --python-exit-code 1 -P mimikyu/build.py
+sips -Z 160 bin/mimikyu.png --out checks/posters/mini6.png
+~~~
+
+在 macOS 上运行模型加载与交互测试。
+
+~~~sh
+mkdir -p bin
+clang++ -std=c++17 -O1 -fsanitize=undefined -fno-sanitize-recover=all -Wno-c++11-narrowing mimikyu/check.cpp -lz -o bin/check-mimikyu
+bin/check-mimikyu
+~~~
 
 ## 网页与发布
 

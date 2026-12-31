@@ -11,7 +11,8 @@ sha=lambda b:hashlib.sha256(b).digest()
 assert set(sealed['files2'])=={'Resources/'+p.name for p in (contents/'Resources').iterdir()}
 for key,item in sealed['files2'].items():
     assert sha((contents/key).read_bytes())==item['hash2'],key
-for i in range(6):
+for i in range(7):
+    assert (contents/'Resources'/f'mini{i}.png').is_file()
     data=(contents/'Resources'/f'{i}.ptm').read_bytes()
     raw=zlib.decompress(data[4:])
     assert len(raw)==int.from_bytes(data[:4],'little') and raw[:8]==b'TRAIL2M1'
@@ -33,7 +34,9 @@ for j,cpu in enumerate((0x1000007,0x100000c)):
         if cmd==0x32: target=u('<I',f,pos+12)[0]
         if cmd==29: cs=u('<2I',f,pos+8)
         pos+=size
-    assert target==0xd0000 and cs and len(libs)==9 and any(p.endswith("/Security") for p in libs) and all(x.startswith(('/usr/lib/','/System/Library/Frameworks/')) for x in libs)
+    # Xcode links system libc++ dynamically. The Zig build links it statically.
+    assert len(libs)==9 or (len(libs)==10 and '/usr/lib/libc++.1.dylib' in libs)
+    assert target==0xd0000 and cs and any(p.endswith("/Security") for p in libs) and all(x.startswith(('/usr/lib/','/System/Library/Frameworks/')) for x in libs)
     assert cs[0]+cs[1]==len(f)
     signature=f[cs[0]:]
     magic,total,count=u('>3I',signature)

@@ -66,7 +66,7 @@ struct Pet{
  Damped whip,brace,corner;
  float gait=0,fly=.32f,press=0,haul=0,hang=0,nap=0;
  float bounceAge=5,lastReverse=5,travel=0,reversed=0,stopTime=1;
- Damped spacing;
+ Damped spacing,clothLag,clothBounce;
  float clickAge=5,hoverAge=9,currentSize=DefaultSize;
  V lastDirection{1,0};int id=-1;bool initial=false;
  Gesture anim;Animation rig;View view;Body body;std::deque<Mark> sparks;
@@ -81,7 +81,7 @@ struct Pet{
   screen=rect;cfg=settings;dblTime=dbl;
   id=cfg.theme;currentSize=float(cfg.size);
   initial=true;tip=previousDown=pressedAt=p;down=button;
-  constexpr float stepOff[]={.235f,.805f,.88f,.813f,.18f,.07f};
+  constexpr float stepOff[]={.235f,.805f,.88f,.813f,.18f,.07f,.18f};
   gait=stepOff[id];beat.x=id==Mew?.6f:.36f;
   spacing.x=float(clamp(cfg.distance,0,MaxDistance));
   V reach=Pursuit::restingRay(id,{1,-1})*spacing.x;
@@ -125,7 +125,7 @@ struct Pet{
       kickTime=0;secondKick=4;
       begin(Act::Press,.33f,1,.038f);
      }
-    }else if(dbl)begin(Act::Happy,.625f,1,.068f);
+    }else if(dbl)begin(Act::Happy,id==Mimikyu?.91f:.625f,1,.068f);
     else begin(Act::Press,id==Karp?.45f:.37f,1,.047f);
     dotEffect(dbl?1:0,dbl?1.15f:1.f,point);break;
    }
@@ -135,7 +135,7 @@ struct Pet{
     }
     down=dragging=false;break;
    case Event::Right:
-    rightDown=true;rightAge=0;begin(Act::Look,.54f);
+    rightDown=true;rightAge=0;begin(Act::Look,id==Mimikyu?.83f:.54f);
     dotEffect(2,.85f,point);break;
    case Event::RightUp:rightDown=false;break;
    case Event::Middle:
@@ -206,6 +206,12 @@ struct Pet{
   float groundSpeed=min(1850.f,V{path.spring.x.v,path.spring.y.v}.len());
   speed=follow(speed,groundSpeed,28.f,dt);
   float v=speed/size;
+  if(id==Mimikyu){
+   // Respond to changes of speed, with a second smaller rebound on braking.
+   float drive=smooth(.25f,5.f,v);
+   clothLag.to(drive,13.f,.81f,dt);
+   clothBounce.to(drive-clothLag.x,30.f,.31f,dt);
+  }
   bool cat=id==Mew,fish=id==Karp;
   float walk=smooth(.16f,1.34f,v);
   walk+=.45f*pivot*(1-walk);
@@ -219,9 +225,9 @@ struct Pet{
   // At walking speeds pace matches the authored contact distance. After
   // taking off, cadence continues to rise instead of stretching the stride
   // across the screen. Keep the phase running through every crossover.
-  constexpr float stride[]={.60f,.40f,.50f,.60f,2.1f,1.333f};
-  constexpr float top[]={5.96f,5.36f,5.71f,5.44f,2.20f,2.11f};
-  constexpr float jog[]={2.24f,2.16f,2.34f,2.06f,1.f,1.f};
+  constexpr float stride[]={.60f,.40f,.50f,.60f,2.1f,1.333f,2.1f};
+  constexpr float top[]={5.96f,5.36f,5.71f,5.44f,2.20f,2.11f,3.4f};
+  constexpr float jog[]={2.24f,2.16f,2.34f,2.06f,1.f,1.f,2.1f};
   float cap=top[id],step=max(1.54f*pivot,v*species.unit/stride[id]);
   step/=sqrt(1+sq(step/2.67f));
   float running=jog[id]+(top[id]-jog[id])*(1-exp(-.093f*max(0.f,v-4.0f)));
@@ -384,7 +390,7 @@ struct Pet{
   float depth=grip.dot(axis);
   // With a lowered head the cheek projects farther than the paw.
   // Ease the contact towards the muzzle in a side view.
-  constexpr float reach[]={.521f,.495f,.568f,.238f,.238f,.238f};
+  constexpr float reach[]={.521f,.495f,.568f,.238f,.238f,.238f,.238f};
   float minimum=mix(id==Pika?.312f:.238f,reach[id],smooth(.005f,id==Pika?.51f:.72f,w));
   float lead=.5f*(depth+minimum+sqrt(sq(depth-minimum)+.0013f));
   float offset=grip.dot(axis.perp());
@@ -400,6 +406,11 @@ struct Pet{
    grip=center+axis*max(.0f,.265f-center.dot(axis));
    lag*=.51f;
    pad=cfg.keep?3.1f:1.2f;
+  }
+  if(id==Mimikyu){
+   grip=palm;
+   lag*=.24f;
+   pad=cfg.keep?4.f:1.f;
   }
   V destination=-(grip*size+axis*pad);
   if(!gripping){
@@ -439,7 +450,7 @@ struct Pet{
   // The locomotion cycle is continuous across walk/run transitions.
   m.sample(pose,base+30,gait,walking);
   // Match the contacting foot when moving from walk into run.
-  constexpr float offset[]={-.378f,.018f,.028f,.063f,0.f,0.f};
+  constexpr float offset[]={-.378f,.018f,.028f,.063f,0.f,0.f,0.f};
   m.sample(pose,base+100,cycle(gait+offset[id]),run);
   if(id==Turtle){ground-=size*.018f*walking*(sqrt(.0625f+sq(sin(gait*tau)))-.22f);tilt+=.032f*walking*sin(tau*gait);}
   if(id==Bulb)tilt+=.023f*sin(2*tau*gait)*run;
@@ -493,6 +504,7 @@ struct Pet{
    tilt-=.065f*turn.x*kick;
   }else switch(anim.type){
    case Act::Press:{
+    if(id==Mimikyu){m.sample(pose,450,f,weight);break;}
     const int trigger[]={460,461,410,400,450};
     const float beginAt[]={.09f,.04f,.17f,.265f,.25f};
     const float hitAt[]={.68f,.55f,.39f,.44f,.535f};
@@ -513,7 +525,7 @@ struct Pet{
     break;
    }
    case Act::Look:{
-    int action[]={340,560,320,560,560};
+    int action[]={340,560,320,560,560,560,560};
     m.sample(pose,action[id],f,weight);
     stepNear+=.078f*swing;
     tilt-=.096f*swing*turn.x;
@@ -587,15 +599,15 @@ struct Pet{
   elongate=travelStretch+actionStretch.x;stepNear=actionNear.x;
   rig.resolve(dt,m.nb,anim.type!=Act::None||hang>.005f||nap>.001f,sprint.x);
   float pressPower=poke-recoil.x;
-  const float reachByType[]={.143f,.125f,.104f,.143f,.139f,.115f};
+  const float reachByType[]={.143f,.125f,.104f,.143f,.139f,.115f,.139f};
   stepNear+=pressPower*reachByType[id]+hang*(id==Turtle||id==Bulb?.028f:.093f)+.028f*linkAmount*(1-.78f*path.cam);
   tilt+=pressPower*turn.x*-aim.y*(cat?.174f:.158f);
   elongate+=-.088f*poke+.151f*recoil.x;
   tilt+=turn.x*.037f*run;
   ground-=.054f*size*hoverLift.x*(1-.78f*path.cam);
   float moving=mix(path.cam, .69f+.21f*path.cam,haul);
-  float idlePitch=cat?.093f:id==Bulb?.166f:.158f;
-  const float high[]={.32f,.339f,.42f,.342f,.358f,.46f};
+  float idlePitch=id==Mimikyu?.032f:cat?.093f:id==Bulb?.166f:.158f;
+  const float high[]={.32f,.339f,.42f,.342f,.358f,.46f,.358f};
   view=View{};
   view.yaw=path.yaw.a-6*rad*linkAmount*turn.x*(1-moving)+rollFacing.a;
   float straight=cos(path.yaw.a),back=smooth(.0f,1.f,-straight);
@@ -653,14 +665,21 @@ struct Pet{
   a.earEnd=freeMotion*earTipRoll.x*.113f;
   a.earPitch=freeMotion*earBase.x*(id==Pika?.18f:.07f);
   a.earBend=freeMotion*earTip.x*.14f;
-  constexpr float yawScale[]={.125f,.154f,0,.153f,.217f,.208f};
-  constexpr float bendScale[]={.084f,.094f,0,.076f,.134f,.078f};
+  constexpr float yawScale[]={.125f,.154f,0,.153f,.217f,.208f,.217f};
+  constexpr float bendScale[]={.084f,.094f,0,.076f,.134f,.078f,.134f};
   for(int i=0;i<7;i++){
    float amount=freeMotion*(1-.049f*i);
    a.curl[i]=-amount*yawScale[id]*flex[i].x;
    a.lift[i]=amount*bendScale[id]*pitchWave[i].x;
   }
   view.stretch=elongate-.020f*extension.x*(1-hang);
+  if(id==Mimikyu){
+   float rebound=freeMotion*clamp(clothBounce.x,-1.f,1.f);
+   view.stretch+=.155f*rebound;
+   a.headRoll-=.18f*rebound;
+   a.earPitch+=.31f*rebound;
+   a.lift[0]-=.29f*rebound;
+  }
   view.rim=cfg.outline?clamp(1.08f+.0135f*size,1.45f,2.65f):0;
   view.vines=(id==Bulb&&anim.type==Act::Happy)?.74f*smooth(.023f,.254f,f)*(1-smooth(.394f,.692f,f)):0.f;
   view.closed=fish&&(nap>1.17f||anim.type==Act::Dizzy);
@@ -693,7 +712,7 @@ struct Pet{
    rollPose(id,pose,view,roll,angle,wheel.bearing);
    if(id>Ember)a.step*=1-roll;
    float bounce=sq(sin(angle*.5f));
-   constexpr float groundLevel[]={.069f,.062f,-.041f,.034f,-.042f,.043f};
+   constexpr float groundLevel[]={.069f,.062f,-.041f,.034f,-.042f,.043f,-.042f};
    float toe=fish?.069f:id==Turtle?.021f:.016f;
    ground=mix(ground,size*(groundLevel[id]-toe*bounce),roll);
    stepNear*=1-roll;

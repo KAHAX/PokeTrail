@@ -53,7 +53,7 @@ struct Pursuit {
  float attention=0,parkTime=0,parkDuration=1,fromYaw=0,arc=0,stepAmount=0,plant=0;
  bool movingHome=false;
  static V fore(float a,int id){
-  constexpr float reach[]={.252f,.271f,.260f,.232f,.293f,.315f};
+  constexpr float reach[]={.252f,.271f,.260f,.232f,.293f,.315f,.293f};
   return {sin(a)*reach[id],cos(a)*reach[id]*.58f};
  }
  void stepAside(int id,V mouse,V dest,float size){
@@ -88,17 +88,17 @@ struct Pursuit {
  bool chasing=false,marching=false;
  static float face(V v){return atan2(v.x,v.y);}
  static float rise(int id){
-  constexpr float value[]={.283f,.276f,.225f,.282f,.181f,.306f};
+  constexpr float value[]={.283f,.276f,.225f,.282f,.181f,.306f,.181f};
   return value[id];
  }
  // Project the resting body above the marker without shifting the ground
  // used to steer, measure speed, plant the feet or line up a held cursor.
  static float parkingLift(int id,V side){
-  constexpr float lift[]={.220f,.228f,.242f,.228f,.250f,.174f};
+  constexpr float lift[]={.220f,.228f,.242f,.228f,.250f,.174f,.250f};
   return side.y<0?lift[id]:0.f;
  }
  static V home(int id,V side){
-  constexpr float x[]={.50f,.535f,.577f,.508f,.50f,.576f};
+  constexpr float x[]={.50f,.535f,.577f,.508f,.50f,.576f,.50f};
   return {x[id]*side.x,side.y<0?-(rise(id)+.086f+parkingLift(id,side)):.485f};
  }
  // The distance slider measures the extra length of the resting ray,
@@ -284,7 +284,7 @@ struct Pursuit {
     target=yaw.a+mix(Heading::distance(yaw.a,target,pref),bearing,sleepy);
     rapid*=1-sleepy;
    }
-   constexpr float pace[]={12.9f,12.4f,11.9f,12.6f,12.2f,12.0f};
+   constexpr float pace[]={12.9f,12.4f,11.9f,12.6f,12.2f,12.0f,12.2f};
    float drive=smooth(.71f,2.31f,abs(wrap(target-yaw.a)));
    turnForce.to(drive*max(travelling,focus),32.f,.90f,h);
    float urge=sat(turnForce.x)*(1-rapid);

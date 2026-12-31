@@ -173,7 +173,7 @@ class Body{
    }
   }
  }
- void borders(float stroke){
+ void borders(float stroke,bool ink){
   // A two-pass chamfer field makes a constant-width, round cutout, independent
   // of model scale. The dark keyline remains visible on light content.
   const int N=w*h,big=30000;
@@ -194,6 +194,7 @@ class Body{
     float bias=depth[j]-farDepth;
     if(bias>edgeLimit){
      float shade=farDepth<-1e5f?.20f:.22f*smooth(edgeLimit,edgeLimit*2.3f,bias);
+     if(ink&&farDepth>-1e5f)shade=.84f*smooth(edgeLimit,edgeLimit*1.9f,bias);
      lit[j]=0xff000000u|blend(lit[j]&0xffffff,0x211726,shade);
     }
    }else if(t[j]<=(r0+1)*3){
@@ -259,6 +260,7 @@ public:
    float k=nn.dot(key),rim=sq(1-sat(abs(nn.z)));
    a.key=.777f+.115f*smooth(-.16f,.115f,k)+.161f*sat(.55f+k*.66f)+.058f*rim;
    a.edge=.27f+.18f*rim+.95f*smooth(.72f,1.f,k);
+   if(id==Mimikyu){a.key=.946f+.056f*sat(.5f+k);a.edge=.08f;}
    l=min(l,a.x);r=max(r,a.x);t=min(t,a.y);b=max(b,a.y);
   }
   // Project the centres of the skinned eyelids before viewport rounding.
@@ -306,7 +308,7 @@ public:
    float gap=(depth[b*w+a]-camera.z.dot(p-camera.center)*view.zoom*unit)/px;
    visible[k]=smooth(-.035f,.318f,camera.z.dot(normal))*(1-smooth(.041f,.103f,gap));
   }
-  borders(stroke);
+  borders(stroke,id==Mimikyu);
   W=w/ss;H=h/ss;
   float dpi=res/ss;
   pixels.resize(W*H);
