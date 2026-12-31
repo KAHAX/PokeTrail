@@ -269,7 +269,16 @@ inline int watchCursor(DWORD id,DWORD token){
 }
 class PointerLease {
  CursorPair saved;
-
+ // The shell can composite taskbar previews above all ordinary windows.
+ // Keep the two fixed silhouettes ready; never reinstall per frame, per
+ // thumbnail, or during normal text/resize transitions.
+ HCURSOR normalPin=nullptr,shellPin=nullptr;
+ bool expanded=false;
+ void clearPins(){
+  if(normalPin)DestroyCursor(normalPin);
+  if(shellPin)DestroyCursor(shellPin);
+  normalPin=shellPin=nullptr;expanded=false;
+ }
  Handle done,helper;
  bool owns=false,restoreFailed=false;
  bool startBackup(){
@@ -287,22 +296,35 @@ class PointerLease {
   HANDLE h[]={ready,helper};return WaitForMultipleObjects(2,h,FALSE,3500)==WAIT_OBJECT_0;
  }
 public:
+ bool onPreview()const{return owns&&expanded;}
+ bool preview(bool full){
+  if(!owns||full==expanded)return true;
+  HCURSOR source=full?shellPin:normalPin;
+  auto a=duplicateCursor(source),b=duplicateCursor(source);
+  if(!a||!b){
+   if(a)DestroyCursor(a);if(b)DestroyCursor(b);return false;
+  }
+  if(!SetSystemCursor(a,OCR_NORMAL)){DestroyCursor(b);return false;}
+  if(!SetSystemCursor(b,OCR_HAND))return false;
+  expanded=full;return true;
+ }
  bool acquire(const Theme& theme){
   if(!owns){
    if(restoreFailed){release();if(restoreFailed)return false;}
    saved.load();
    if(!saved.ok()||!startBackup()){release();return false;}
   }
-  // Install exactly once per theme. Swapping OCR_NORMAL/OCR_IBEAM on
-  // each morph frame invalidates native cursors in unrelated windows.
-  // Use identical hardware pixels for every non-busy role. Windows can
-  // change roles between presents, even several times on a single word.
-  // All silhouettes are drawn with the companion in one presentation.
+  // Keep all morphs in a single presentation. Windows can change roles
+  // between presents, even several times on a single word.
   try{
    Stencil stencil;
+   clearPins();
+   normalPin=stencil.make(false,theme,-1);
+   shellPin=stencil.make(false,theme);
+   if(!normalPin||!shellPin){release();return false;}
    owns=true;
    for(int i=0;i<cursorRoles;i++){
-    HCURSOR h=stencil.make(false,theme,i>=waitRole?-2:-1);
+    HCURSOR h=i>=waitRole?stencil.make(false,theme,-2):duplicateCursor(normalPin);
     if(!h||!SetSystemCursor(h,cursorRole(i))){release();return false;}
    }
   }catch(...){release();return false;}
@@ -312,6 +334,7 @@ public:
  bool restoreError()const{return restoreFailed;}
  void release(){
   if(owns||restoreFailed){restoreFailed=!saved.restore();owns=false;}
+  clearPins();
   if(done.h)SetEvent(done);done.reset();
   if(helper.h)WaitForSingleObject(helper,350);helper.reset();
  }

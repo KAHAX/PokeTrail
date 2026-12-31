@@ -1,5 +1,5 @@
 #pragma once
-#include "pointer.hpp"
+#include "thumbnail.hpp"
 namespace trail {
 constexpr UINT StateChanged=WM_APP+12,CaptureFailed=WM_APP+13;
 constexpr const wchar_t* dragClass=L"PokeTrail.V1.Overlay";
@@ -138,12 +138,13 @@ struct MouseEvent {Event id;float data;POINT p;bool located;};
 struct WindowsAbove {
  HWND current;
  int budget=48;
+ HWND avoided=nullptr;
  bool next(HWND& h,RECT& bounds){
   while(budget-- > 0){
    HWND other=GetWindow(current,GW_HWNDPREV);
    if(!other||other==current)break;
    current=other;
-   if(!IsWindowVisible(other)||IsIconic(other))continue;
+   if(other==avoided||!IsWindowVisible(other)||IsIconic(other))continue;
    if(!(GetWindowLongPtrW(other,GWL_EXSTYLE)&WS_EX_TOPMOST))continue;
    if(GetWindowRect(other,&bounds)){h=other;return true;}
   }
@@ -177,7 +178,7 @@ struct LayerOrder {
   }
   tried=next;return refresh;
  }
- bool covered(HWND layer,const Pet& m,float scale){
+ bool covered(HWND layer,const Pet& m,float scale,HWND avoided=nullptr){
   auto pixels=[&](V p,R box)->RECT{
    return {LONG(floor((p.x+box.left)*scale)),LONG(floor((p.y+box.top)*scale)),
            LONG(ceil((p.x+box.right)*scale)),LONG(ceil((p.y+box.bottom)*scale))};
@@ -186,7 +187,7 @@ struct LayerOrder {
   RECT pet=pixels(m.placed,m.body.outlineBox);
   // Repair before the first covered frame, not after the body vanishes.
   int margin=int(ceil(8*scale));InflateRect(&pet,margin,margin);
-  return check(WindowsAbove{layer},pet,pin);
+  return check(WindowsAbove{layer,48,avoided},pet,pin);
  }
 };
 // Draw a whole frame off to the side before publishing it. Neither a
@@ -272,6 +273,9 @@ class Desktop {
   DWORD ex=WS_EX_LAYERED|WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT;
   layer=CreateWindowExW(ex,dragClass,L"PokéTrail",WS_POPUP,0,0,1,1,nullptr,nullptr,wc.hInstance,this);
   if(!layer)throw std::runtime_error("Overlay creation failed");
+  // Let Explorer preview other windows, but never fade the companion
+  // to glass along with ordinary desktop windows during that preview.
+  keepDuringPeek(layer);
   if(excludeCompanion(layer,true))recording=0;
  }
  void present(Surface& s,const Region& r,bool refresh){
@@ -316,19 +320,25 @@ class Desktop {
   double last=seconds(),due=0,beat=0;
   CursorSample cursor;
   LayerOrder order;
+  TaskPreview preview;
   bool sleepMode=false;
   auto report=[&](bool active,bool keep=false,int error=0){
    notify(active,keep,lease.restoreError()?5:error);
   };
   auto stop=[&](){
    input.clear();hide();if(registered)raw(false);lease.release();enabled=false;
-   suspend=true;cursor={};order={};report(false);
+   suspend=true;cursor={};order={};preview={};report(false);
   };
   auto keys=[&](int i){return (GetAsyncKeyState(i)&0x8000)!=0;};
   auto setKeeps=[&](){
    prevKeep=m.cfg.keep;pinTheme=m.cfg.theme;
    if(prevKeep){lease.release();kept=true;}else kept=!lease.acquire(m.cfg.colors());
    m.cfg.keep=kept;
+  };
+  auto pinForPreview=[&](bool full){
+   if(!lease.preview(full)){
+    lease.release();kept=true;m.cfg.keep=true;report(true,true,4);
+   }
   };
   while(!ending){
    dispatch();if(ending)break;
@@ -390,16 +400,18 @@ class Desktop {
    bool swapped=GetSystemMetrics(SM_SWAPBUTTON)!=0;
    bool lb=keys(swapped?VK_RBUTTON:VK_LBUTTON),rb=keys(swapped?VK_LBUTTON:VK_RBUTTON),mb=keys(VK_MBUTTON);
    if(!good){
-    hide();order={};input.clear();suspend=true;lkey=lb;rkey=rb;mkey=mb;
+    pinForPreview(false);
+    hide();order={};preview={};input.clear();suspend=true;lkey=lb;rkey=rb;mkey=mb;
     due=now+.055;sleepMode=true;continue;
    }
    auto mon=MonitorFromPoint(pos,MONITOR_DEFAULTTONEAREST);
    if(mon!=monitor||now>=metricsAt){
+    if(mon!=monitor)preview={};
     metricsAt=now+2.25;
     monitor=mon;MONITORINFOEXW mi{};mi.cbSize=sizeof(mi);GetMonitorInfoW(mon,&mi);
     UINT dx=96,dy=96;GetDpiForMonitor(mon,MDT_EFFECTIVE_DPI,&dx,&dy);
     float k=clamp(dx/96.f,.83f,4.f);
-    if(abs(k-scale)>.05f){suspend=true;scale=k;}
+    if(abs(k-scale)>.05f){suspend=true;scale=k;preview={};}
     auto& r=mi.rcMonitor;m.screen={r.left/scale,r.top/scale,r.right/scale,r.bottom/scale};
     rate=float(monitorHz(mon));
    }
@@ -441,13 +453,17 @@ class Desktop {
    if(!rb&&m.rightDown&&m.rightAge>.105f)m.event(Event::RightUp);
    lkey=lb;rkey=rb;mkey=mb;
    try{
+    preview.sample(layer,m,scale,now);
+    pinForPreview(preview.native(now));
+    TaskPreview::Placement placement(preview,m,elapsed);
     region.update(m,scale,now);
-    Surface& frame=frames->draw(m,region,scale,privateCursor);
-    present(frame,region,shown&&order.covered(layer,m,scale));
+    bool nativePin=lease.onPreview()&&!hidden&&(classic||link)&&recording!=1&&m.letter.u==0&&!m.waiting.visible();
+    Surface& frame=frames->draw(m,region,scale,privateCursor||nativePin);
+    present(frame,region,shown&&order.covered(layer,m,scale,preview.card));
    }catch(...){
     stop();frames.reset();want=false;report(false,false,3);continue;
    }
-   sleepMode=m.idle>1.10f&&!m.down&&!m.rightDown&&!m.middleDown&&input.empty()
+   sleepMode=!preview.moving()&&m.idle>1.10f&&!m.down&&!m.rightDown&&!m.middleDown&&input.empty()
              &&!m.activeDetail()&&!m.letter.changing()&&!m.wheel.active()&&!m.path.movingHome
              &&m.anim.type==Act::None&&m.pace<.012f&&abs(m.path.yaw.v)<.12f;
    float fps=!sleepMode?rate:min(rate,m.nap>1.6f?30.f:60.f);

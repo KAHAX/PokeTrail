@@ -6,6 +6,8 @@
 
 网站页脚的「源码」会在新标签页打开本仓库。点击上方「下载桌面端源码 ZIP」或选择 **Code → Download ZIP**，即可获取 Windows 和 macOS 源码、模型、缩略图、构建脚本和说明。要开发网页，请用 Git 克隆完整仓库。此项目是非官方同人作品，请仅在获得相关素材使用许可的范围内使用。
 
+**2.3.3** 在 Windows 任务栏展开窗口缩略图时，彩色圆点保持正常大小，伙伴沿预览边缘跟随。关闭预览后，伙伴会回到原来的间距。此次修复针对 Windows，Mac 版同步版本号。
+
 **2.3.2** Windows 启用桌面指针后，指针在面板按钮、滑块与测试区之间保持连续。改善了资源管理器、任务栏、悬停提示和文字区域切换时的跳闪。伙伴停下后，间距会沿右上方斜线增加，最多 +35 px。
 
 **2.3.1** 伙伴停下后会回到指针右上方，靠近屏幕边缘时会自动换边。手动检查没有新版时，按钮会显示「已是最新版本」，约 2.6 秒后恢复成「检查并更新」。
@@ -114,9 +116,9 @@ python web/offline.py dist out
 - Windows 在同目录准备替换文件和备份，完成交接后正常退出、还原系统指针。新版初始化失败时尝试换回备份。Mac 先验证压缩包、应用标识、版本及签名，再在同一文件系统交换整个应用包。不能写入时不会请求管理员权限。遇到系统阻止启动时请保留安全设置并查看安装指南。
 - `source\update_check.cmd` 用测试副本检查替换、恢复、取消、文件校验及启用状态，不会操作真实桌面指针。完整仓库中应先生成当前发行包与签名，脚本还会检查两个包的摘要和签名清单每个字节的篡改与截断。
 
-### 2.3.2 回归检查
+### 2.3.3 回归检查
 
-在 Windows 项目根目录运行以下命令。parking 检查不同尺寸、刷新率和多屏边界下六只伙伴的停靠位置。updates 检查按钮反馈、提示超时及版本比较。release 覆盖 3、4、5 圈随机阈值、停顿和反向、旋转与倒地的衔接、伙伴间距、全屏编辑中临时隐藏指针、切换窗口与锁定鼠标、Mac 光标采样和版本比较。waiting 验证等待圆环的形变、空心中心、伙伴的张望、两种加载光标的切换与回退。morph 逐帧比较指针区域以外的像素。explorer 检查应用控件、模拟资源管理器列表和分隔线、间距拖动、任务栏边界、坐标缺失与快速扫过文字。flicker 覆盖托盘录屏切换、提示框重复进出、旧偏好迁移、自动透明开关、打盹、文字切换、托盘弹窗与图标切换。resize 检查实际绘制的颜色与过渡，recovery 验证十种系统光标的恢复，测试使用私有光标。正式站发布后再运行 feed 核对线上版本号。
+在 Windows 项目根目录运行以下命令。parking 检查不同尺寸、刷新率和多屏边界下六只伙伴的停靠位置。updates 检查按钮反馈、提示超时及版本比较。release 覆盖 3、4、5 圈随机阈值、停顿和反向、旋转与倒地的衔接、伙伴间距、全屏编辑中临时隐藏指针、切换窗口与锁定鼠标、Mac 光标采样和版本比较。waiting 验证等待圆环的形变、空心中心、伙伴的张望、两种加载光标的切换与回退。morph 逐帧比较指针区域以外的像素。thumbnail 检查任务栏预览的定位、六色圆点、跨缩略图跟随、不同缩放比例和退出还原。explorer 检查应用控件、模拟资源管理器列表和分隔线、间距拖动、任务栏边界、坐标缺失与快速扫过文字。flicker 覆盖托盘录屏切换、提示框重复进出、旧偏好迁移、自动透明开关、打盹、文字切换、托盘弹窗与图标切换。resize 检查实际绘制的颜色与过渡，recovery 验证十种系统光标的恢复，测试使用私有光标。正式站发布后再运行 feed 核对线上版本号。
 
 ~~~powershell
 .\engine\build.cmd test
@@ -127,6 +129,7 @@ Push-Location engine
 ..\bin\test.exe waiting
 ..\bin\test.exe flicker
 ..\bin\test.exe explorer
+..\bin\test.exe thumbnail
 ..\bin\test.exe morph
 ..\bin\test.exe resize
 ..\bin\test.exe recovery
@@ -202,7 +205,7 @@ blender -b --factory-startup --disable-autoexec --python-exit-code 7 -P .\source
 
 ~~~powershell
 .\build.cmd test
-foreach ($test in 'recovery','shell','sides','sparks','latch','boundary','held','resize','floor','pins','flicker','demo','winding','hand','panel','compare','other','overlay','hold','steps','seam','quiet','orbit','play','interrupt','stop','motor','mixed','race','phase','kicks','hero','ink','qa','tracking','cadence','handoff','circle','first','precision','strokes','vertical','edges','trial','bearings','daily','realtime') {
+foreach ($test in 'recovery','shell','sides','sparks','latch','boundary','held','resize','floor','pins','flicker','thumbnail','demo','winding','hand','panel','compare','other','overlay','hold','steps','seam','quiet','orbit','play','interrupt','stop','motor','mixed','race','phase','kicks','hero','ink','qa','tracking','cadence','handoff','circle','first','precision','strokes','vertical','edges','trial','bearings','daily','realtime') {
     ..\bin\test.exe $test
     if ($LASTEXITCODE) { throw $test }
 }
@@ -217,8 +220,8 @@ foreach ($test in 'recovery','shell','sides','sparks','latch','boundary','held',
 .\check_login.cmd
 ..\source\switch_check.cmd
 ..\source\startup_check.cmd (Resolve-Path -LiteralPath ..\release\PokeTrail.exe).Path
-python encode.py ..\checks\PokeTrail-2.3.2.mp4 feature
-python encode.py ..\checks\PokeTrail-2.3.2.gif focus
+python encode.py ..\checks\PokeTrail-2.3.3.mp4 feature
+python encode.py ..\checks\PokeTrail-2.3.3.gif focus
 python encode.py ..\checks\PokeTrail-tumble.gif tumble
 python encode.py ..\checks\PokeTrail.gif
 python encode.py ..\checks\PokeTrail.mp4

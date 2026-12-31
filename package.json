@@ -1,6 +1,6 @@
 {
   "name": "poketrail",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "description": "PokéTrail desktop companions and interactive download page",
   "private": true,
   "type": "module",

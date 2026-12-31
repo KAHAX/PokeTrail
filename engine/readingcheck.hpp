@@ -2,6 +2,89 @@
 #include "qa.hpp"
 #include "preferences.hpp"
 namespace trail {
+inline void thumbnailQA(){
+ using Strip=TaskPreview;
+ R screen=rect(-2560,0,2560,1440),box=rect(-1930,1210,656,172);
+ require(Strip::match(L"TaskListThumbnailWnd",false,true,box,screen)&&
+         Strip::match(L"Xaml_WindowedPopupClass",true,false,box,screen)&&
+         Strip::match(L"XamlExplorerHostIslandWindow",true,true,box,screen)&&
+         Strip::match(L"NewShellHost",true,true,box,screen),"taskbar host not recognized");
+ for(auto name:{L"Shell_TrayWnd",L"Shell_SecondaryTrayWnd",L"CabinetWClass",L"tooltips_class32",L"#32768"})
+  require(!Strip::match(name,true,true,box,screen),"ordinary Explorer surface mistaken for a preview");
+ require(!Strip::match(L"OtherApp",false,true,box,screen)&&
+         !Strip::match(L"OtherApp",true,true,screen,screen)&&
+         !Strip::match(L"TaskListThumbnailWnd",true,true,rect(630,1210,656,172),screen),"wrong monitor or owner");
+ probe::TrialScheme scheme;scheme.reset(0);probe::trial=&scheme;
+ int small=0,full=0;
+ {
+  PointerLease lease;
+  require(lease.preview(true)&&!scheme.writes,"preview without pointer ownership");
+  for(int id=0;id<Count;id++){
+   require(lease.acquire(themes[id]),"could not lease preview roles");
+   auto measure=[&](int index){
+    int extent=0;
+    require(probe::getCenter(scheme.slots[index],true,nullptr,&extent)==themes[id].accent,"wrong preview colour");
+    return extent;
+   };
+   small=measure(0);
+   auto beam=scheme.slots[2];
+   int start=scheme.writes;
+   for(int j=0;j<500;j++)require(lease.preview(true),"preview pin");
+   full=measure(0);
+   require(lease.onPreview()&&measure(1)==full&&full>=9&&full>=3*small&&scheme.writes==start+2&&
+           beam==scheme.slots[2]&&lease.safe(),"thumbnail kept a tiny dot or reinstalled roles");
+   require(lease.preview(false)&&!lease.onPreview()&&measure(0)==small&&measure(1)==small&&
+           scheme.writes==start+4&&beam==scheme.slots[2],"preview exit did not return to the normal overlay");
+   require(lease.preview(true),"re-enter");
+   lease.release();
+   require(!lease.onPreview()&&visibleRoles()&&probe::getCenter(scheme.slots[0])==probe::savedArrow&&
+           probe::getCenter(scheme.slots[1])==probe::savedHand,"pausing on preview left an override");
+  }
+  for(int role:{0,1}){
+   require(lease.acquire(themes[Turtle]),"preview failure case setup");
+   scheme.delayRole=role;scheme.failuresLeft=1;
+   require(!lease.preview(true),"ignored a failed shell cursor write");
+   lease.release();
+   require(!lease.restoreError()&&visibleRoles()&&probe::getCenter(scheme.slots[0])==probe::savedArrow&&
+           probe::getCenter(scheme.slots[1])==probe::savedHand,"partial preview update did not recover");
+  }
+ }
+ probe::trial=nullptr;
+ int checked=0;
+ for(float scale:{1.f,1.25f,1.5f,2.f}){
+  auto px=[&](float x){return LONG(round(x*scale));};
+  RECT tile{px(box.left),px(box.top),px(box.right),px(box.bottom)};
+  auto area=Strip::logical(tile,scale);
+  Strip strip;Pet m;m.cfg.theme=Turtle;m.cfg.size=50;m.cfg.distance=24;
+  m.screen=screen;m.reset({-1620,1416});
+  DesktopFrames frames;Region region;
+  for(int n=0;n<196;n++){
+   double t=n/60.;float dt=1.f/60;
+   bool visible=n>=12&&n<150;
+   V p{float(-1620+270*sin(.066*n)),n<32||n>=150?1416.f:1308.f+50.f*sin(.12f*n)};
+   m.advance(p,dt);
+   auto host=reinterpret_cast<HWND>(uintptr_t(n<88?1:2));
+   strip.observe(visible&&n!=52&&n!=53?host:nullptr,area,t);
+   V home=m.anchor;
+   {
+    Strip::Placement placement(strip,m,dt);
+    if(n>25&&n<150){
+     require(strip.native(t)&&strip.side==Strip::Top,"moving across thumbnails changed edge");
+     region.update(m,scale,t);frames.draw(m,region,scale,true);
+     auto out=m.body.outlineBox;
+     require(m.placed.y+out.bottom<=area.top-1&&height(out)>30&&height(out)<85,
+             "preview covered the raised companion or resized the model");
+     checked++;
+    }
+    if(n==195)require(!strip.native(t)&&(home-m.anchor).len()<.01f,"preview displacement leaked after exit");
+   }
+   require((m.tip-p).len2()<.001f&&(m.anchor-home).len2()<.001f&&m.screen.bottom==screen.bottom&&
+           m.drawSize()==50,"preview changed hit target, pose, size or screen");
+  }
+ }
+ printf("PASS 6 preview colours, %d -> %d px native dot, partial restore, %d unobscured Squirtle frames on 4 DPIs\n",
+        small,full,checked);
+}
 inline void readingQA(){
  // An older user's sleep preference must not disable reading or naps.
  PreferencesFile file;

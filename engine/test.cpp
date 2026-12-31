@@ -130,6 +130,7 @@ int wmain(int argc,wchar_t** argv){
   else if(argc>1&&wstring(argv[1])==L"resize"){sizeStudioQA();edgeRolesQA();}
   else if(argc>1&&wstring(argv[1])==L"held"){heldAngles();gripSheet();}
   else if(argc>1&&wstring(argv[1])==L"explorer")explorerQA();
+  else if(argc>1&&wstring(argv[1])==L"thumbnail")thumbnailQA();
   else if(argc>1&&wstring(argv[1])==L"flicker"){flickerReport();readingQA();trayQA();}
   else if(argc>1&&wstring(argv[1])==L"morph")morphPixelsQA();
   else if(argc>1&&wstring(argv[1])==L"panel")panelOrbitQA();
