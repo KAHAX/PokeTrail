@@ -138,13 +138,12 @@ struct MouseEvent {Event id;float data;POINT p;bool located;};
 struct WindowsAbove {
  HWND current;
  int budget=48;
- HWND avoided=nullptr;
  bool next(HWND& h,RECT& bounds){
   while(budget-- > 0){
    HWND other=GetWindow(current,GW_HWNDPREV);
    if(!other||other==current)break;
    current=other;
-   if(other==avoided||!IsWindowVisible(other)||IsIconic(other))continue;
+   if(!IsWindowVisible(other)||IsIconic(other))continue;
    if(!(GetWindowLongPtrW(other,GWL_EXSTYLE)&WS_EX_TOPMOST))continue;
    if(GetWindowRect(other,&bounds)){h=other;return true;}
   }
@@ -178,7 +177,7 @@ struct LayerOrder {
   }
   tried=next;return refresh;
  }
- bool covered(HWND layer,const Pet& m,float scale,HWND avoided=nullptr){
+ bool covered(HWND layer,const Pet& m,float scale){
   auto pixels=[&](V p,R box)->RECT{
    return {LONG(floor((p.x+box.left)*scale)),LONG(floor((p.y+box.top)*scale)),
            LONG(ceil((p.x+box.right)*scale)),LONG(ceil((p.y+box.bottom)*scale))};
@@ -187,7 +186,7 @@ struct LayerOrder {
   RECT pet=pixels(m.placed,m.body.outlineBox);
   // Repair before the first covered frame, not after the body vanishes.
   int margin=int(ceil(8*scale));InflateRect(&pet,margin,margin);
-  return check(WindowsAbove{layer,48,avoided},pet,pin);
+  return check(WindowsAbove{layer},pet,pin);
  }
 };
 // Draw a whole frame off to the side before publishing it. Neither a
@@ -278,9 +277,9 @@ class Desktop {
   keepDuringPeek(layer);
   if(excludeCompanion(layer,true))recording=0;
  }
- void present(Surface& s,const Region& r,bool refresh){
+ void present(Surface& s,const Region& r,bool refresh,bool native=false){
   POINT src{0,0},where{r.x,r.y};SIZE size{s.w,s.h};
-  BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+  BLENDFUNCTION blend{AC_SRC_OVER,0,BYTE(native?0:255),AC_SRC_ALPHA};
   constexpr UINT flags=SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_NOMOVE|SWP_NOSIZE|SWP_NOSENDCHANGING;
   if(shown&&refresh)SetWindowPos(layer,HWND_TOPMOST,0,0,0,0,flags);
   if(!UpdateLayeredWindow(layer,nullptr,&where,&size,s.dc,&src,0,&blend,ULW_ALPHA))throw std::runtime_error("Cannot present");
@@ -321,22 +320,26 @@ class Desktop {
   CursorSample cursor;
   LayerOrder order;
   TaskPreview preview;
+  PreviewCursor front;
+  bool transferred=false;
   bool sleepMode=false;
   auto report=[&](bool active,bool keep=false,int error=0){
    notify(active,keep,lease.restoreError()?5:error);
   };
   auto stop=[&](){
    input.clear();hide();if(registered)raw(false);lease.release();enabled=false;
-   suspend=true;cursor={};order={};preview={};report(false);
+   suspend=true;cursor={};order={};preview={};front.reset();transferred=false;report(false);
   };
   auto keys=[&](int i){return (GetAsyncKeyState(i)&0x8000)!=0;};
   auto setKeeps=[&](){
+   front.reset();
    prevKeep=m.cfg.keep;pinTheme=m.cfg.theme;
    if(prevKeep){lease.release();kept=true;}else kept=!lease.acquire(m.cfg.colors());
    m.cfg.keep=kept;
   };
-  auto pinForPreview=[&](bool full){
-   if(!lease.preview(full)){
+  auto leavePreview=[&](){
+   front.reset();
+   if(!lease.finishPreview()){
     lease.release();kept=true;m.cfg.keep=true;report(true,true,4);
    }
   };
@@ -400,7 +403,8 @@ class Desktop {
    bool swapped=GetSystemMetrics(SM_SWAPBUTTON)!=0;
    bool lb=keys(swapped?VK_RBUTTON:VK_LBUTTON),rb=keys(swapped?VK_LBUTTON:VK_RBUTTON),mb=keys(VK_MBUTTON);
    if(!good){
-    pinForPreview(false);
+    leavePreview();
+    transferred=false;
     hide();order={};preview={};input.clear();suspend=true;lkey=lb;rkey=rb;mkey=mb;
     due=now+.055;sleepMode=true;continue;
    }
@@ -413,6 +417,7 @@ class Desktop {
     float k=clamp(dx/96.f,.83f,4.f);
     if(abs(k-scale)>.05f){suspend=true;scale=k;preview={};}
     auto& r=mi.rcMonitor;m.screen={r.left/scale,r.top/scale,r.right/scale,r.bottom/scale};
+    preview.monitor(r,mi.rcWork);
     rate=float(monitorHz(mon));
    }
    bool link=shape==LoadCursorW(nullptr,IDC_HAND);
@@ -453,17 +458,31 @@ class Desktop {
    if(!rb&&m.rightDown&&m.rightAge>.105f)m.event(Event::RightUp);
    lkey=lb;rkey=rb;mkey=mb;
    try{
-    preview.sample(layer,m,scale,now);
-    pinForPreview(preview.native(now));
-    TaskPreview::Placement placement(preview,m,elapsed);
     region.update(m,scale,now);
-    bool nativePin=lease.onPreview()&&!hidden&&(classic||link)&&recording!=1&&m.letter.u==0&&!m.waiting.visible();
-    Surface& frame=frames->draw(m,region,scale,privateCursor||nativePin);
-    present(frame,region,shown&&order.covered(layer,m,scale,preview.card));
+    Surface& frame=frames->draw(m,region,scale,privateCursor);
+    // Measure the painted body, not last frame's pivot. The dot can be
+    // on a resize border or text while a foot is still over the strip.
+    int role=-1;
+    if(lease.inUse()&&!hidden&&preview.sample(m,scale,now)&&!privateCursor){
+     if(classic)role=0;
+     else if(link)role=1;
+     else if(text)role=2;
+     else for(int i=3;i<cursorRoles;i++)if(systemShape(i)==shape){role=i;break;}
+    }
+    bool native=role>=0&&front.compose(lease,frame,pos.x-region.x,pos.y-region.y,role,now);
+    if(!kept&&!lease.inUse()){kept=true;m.cfg.keep=true;report(true,true,4);}
+    // One visible copy. Leave the normal HWND alive but transparent
+    // behind the preview. Continue simulating from exactly the same pose.
+    if(!native||!transferred||!shown)
+     present(frame,region,!native&&shown&&order.covered(layer,m,scale),native);
+    // On exit put the fully drawn window back before retiring the
+    // cursor. On entry the complete cursor was already published above.
+    if(role<0)leavePreview();
+    transferred=native;
    }catch(...){
     stop();frames.reset();want=false;report(false,false,3);continue;
    }
-   sleepMode=!preview.moving()&&m.idle>1.10f&&!m.down&&!m.rightDown&&!m.middleDown&&input.empty()
+   sleepMode=m.idle>1.10f&&!m.down&&!m.rightDown&&!m.middleDown&&input.empty()
              &&!m.activeDetail()&&!m.letter.changing()&&!m.wheel.active()&&!m.path.movingHome
              &&m.anim.type==Act::None&&m.pace<.012f&&abs(m.path.yaw.v)<.12f;
    float fps=!sleepMode?rate:min(rate,m.nap>1.6f?30.f:60.f);

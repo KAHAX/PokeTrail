@@ -269,15 +269,15 @@ inline int watchCursor(DWORD id,DWORD token){
 }
 class PointerLease {
  CursorPair saved;
- // The shell can composite taskbar previews above all ordinary windows.
- // Keep the two fixed silhouettes ready; never reinstall per frame, per
- // thumbnail, or during normal text/resize transitions.
- HCURSOR normalPin=nullptr,shellPin=nullptr;
- bool expanded=false;
+ // Keep the normal layer's pin for each type. Only roles actually
+ // touched by the taskbar preview have to be restored on the way out.
+ HCURSOR normalPin=nullptr,shellPin=nullptr,waitPin=nullptr;
+ unsigned published=0;
  void clearPins(){
   if(normalPin)DestroyCursor(normalPin);
   if(shellPin)DestroyCursor(shellPin);
-  normalPin=shellPin=nullptr;expanded=false;
+  if(waitPin)DestroyCursor(waitPin);
+  normalPin=shellPin=waitPin=nullptr;published=0;
  }
  Handle done,helper;
  bool owns=false,restoreFailed=false;
@@ -296,17 +296,31 @@ class PointerLease {
   HANDLE h[]={ready,helper};return WaitForMultipleObjects(2,h,FALSE,3500)==WAIT_OBJECT_0;
  }
 public:
- bool onPreview()const{return owns&&expanded;}
- bool preview(bool full){
-  if(!owns||full==expanded)return true;
-  HCURSOR source=full?shellPin:normalPin;
-  auto a=duplicateCursor(source),b=duplicateCursor(source);
-  if(!a||!b){
-   if(a)DestroyCursor(a);if(b)DestroyCursor(b);return false;
+ bool onPreview()const{return owns&&published;}
+ bool finishPreview(){
+  if(!onPreview())return true;
+  for(int i=0;i<cursorRoles;i++)if(published&(1u<<i)){
+   auto h=duplicateCursor(i>=waitRole?waitPin:normalPin);
+   if(!h||!SetSystemCursor(h,cursorRole(i)))return false;
+   published&=~(1u<<i);
   }
-  if(!SetSystemCursor(a,OCR_NORMAL)){DestroyCursor(b);return false;}
-  if(!SetSystemCursor(b,OCR_HAND))return false;
-  expanded=full;return true;
+  return true;
+ }
+ bool publishPreview(HCURSOR cursor,int role){
+  if(!cursor)return false;
+  if(!owns||role<0||role>=cursorRoles){DestroyCursor(cursor);return false;}
+  // SetSystemCursor consumes its argument. The staging DIB and the
+  // recovery copies never leave this process.
+  if(!SetSystemCursor(cursor,cursorRole(role)))return false;
+  published|=1u<<role;
+  return true;
+ }
+ bool previewFallback(){
+  if(!owns)return true;
+  // This path is only for drivers that refuse a full cursor. Never
+  // insert a dot-only frame between the two normal render paths.
+  return finishPreview()&&publishPreview(duplicateCursor(shellPin),0)&&
+         publishPreview(duplicateCursor(shellPin),1);
  }
  bool acquire(const Theme& theme){
   if(!owns){
@@ -321,10 +335,11 @@ public:
    clearPins();
    normalPin=stencil.make(false,theme,-1);
    shellPin=stencil.make(false,theme);
-   if(!normalPin||!shellPin){release();return false;}
+   waitPin=stencil.make(false,theme,-2);
+   if(!normalPin||!shellPin||!waitPin){release();return false;}
    owns=true;
    for(int i=0;i<cursorRoles;i++){
-    HCURSOR h=i>=waitRole?stencil.make(false,theme,-2):duplicateCursor(normalPin);
+    HCURSOR h=duplicateCursor(i>=waitRole?waitPin:normalPin);
     if(!h||!SetSystemCursor(h,cursorRole(i))){release();return false;}
    }
   }catch(...){release();return false;}

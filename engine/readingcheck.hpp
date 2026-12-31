@@ -4,21 +4,77 @@
 namespace trail {
 inline void thumbnailQA(){
  using Strip=TaskPreview;
- R screen=rect(-2560,0,2560,1440),box=rect(-1930,1210,656,172);
- require(Strip::match(L"TaskListThumbnailWnd",false,true,box,screen)&&
-         Strip::match(L"Xaml_WindowedPopupClass",true,false,box,screen)&&
-         Strip::match(L"XamlExplorerHostIslandWindow",true,true,box,screen)&&
-         Strip::match(L"NewShellHost",true,true,box,screen),"taskbar host not recognized");
- for(auto name:{L"Shell_TrayWnd",L"Shell_SecondaryTrayWnd",L"CabinetWClass",L"tooltips_class32",L"#32768"})
-  require(!Strip::match(name,true,true,box,screen),"ordinary Explorer surface mistaken for a preview");
- require(!Strip::match(L"OtherApp",false,true,box,screen)&&
-         !Strip::match(L"OtherApp",true,true,screen,screen)&&
-         !Strip::match(L"TaskListThumbnailWnd",true,true,rect(630,1210,656,172),screen),"wrong monitor or owner");
+ require(Strip::match(L"XamlExplorerHostIslandWindow",true)&&Strip::match(L"TaskListThumbnailWnd",true)&&
+         Strip::match(L"Xaml_WindowedPopupClass",true),"taskbar host not recognized");
+ for(auto name:{L"Shell_TrayWnd",L"Shell_SecondaryTrayWnd",L"CabinetWClass",L"tooltips_class32",L"#32768",
+                L"TopLevelWindowForOverflowXamlIsland",L"TrayNotifyWnd",L"OtherApp"})
+  require(!Strip::match(name,true),"tray or ordinary Explorer surface mistaken for a preview");
+ require(!Strip::match(L"XamlExplorerHostIslandWindow",false),"wrong owner");
+ // Reproduce the measured Win11 host, including its monitor-sized
+ // bounds. All windows and role changes in this test are private.
+ HINSTANCE mod=GetModuleHandleW(nullptr);
+ auto popup=[&](const wchar_t* name,int w,int h){
+  WNDCLASSEXW wc{sizeof(wc)};
+  wc.hInstance=mod;wc.lpfnWndProc=DefWindowProcW;wc.lpszClassName=name;
+  require(!!RegisterClassExW(&wc),"preview test class");
+  HWND host=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,name,L"",WS_POPUP,0,0,w,h,
+                            nullptr,nullptr,mod,nullptr);
+  require(host!=nullptr,"preview test host");return host;
+ };
+ HWND panel=popup(L"TopLevelWindowForOverflowXamlIsland",234,234);
+ HWND preview=popup(L"XamlExplorerHostIslandWindow",2560,1440);
+ HWND child=CreateWindowExW(0,L"STATIC",L"",WS_CHILD,630,1210,656,172,preview,nullptr,mod,nullptr);
+ probe::shellTarget=panel;probe::taskTarget=panel;
+ Pet point;point.cfg.size=50;point.cfg.distance=35;point.screen=rect(0,0,2560,1440);
+ point.reset({2260,1300});point.advance(point.tip,1.f/60);
+ Strip strip;V before=point.anchor;
+ require(!strip.sample(point,1,0)&&(point.anchor-before).len2()==0,"tray diverted companion");
+ probe::taskTarget=child;point.reset({950,1290});
+ require(strip.sample(point,1,.04)&&strip.card==preview,"full-screen XAML parent was rejected");
+ strip.observe(nullptr,.064);require(strip.card==preview,"brief shell hand-off dropped preview");
+ strip.observe(nullptr,.16);require(!strip.card,"preview leaked into normal desktop");
+ // Hit only the real content, with a narrow gap between two cards.
+ // At the taskbar, along each rim and around all four corners, both
+ // centres can be out of the preview while its edge still hides ink.
+ probe::taskHit=[](POINT p)->HWND{
+  return p.x>=630&&p.x<1286&&(p.x<954||p.x>962)&&p.y>=1210&&p.y<1382?
+         probe::taskTarget:nullptr;
+ };
+ point.body.outlineBox=around(V{},25,23);point.opacity=1;
+ strip.monitor(RECT{0,0,2560,1440},RECT{0,0,2560,1392});
+ point.tip={880,1425};point.placed={918,1415};
+ require(strip.sample(point,1,.20),"popup opened behind stationary taskbar cursor");
+ int contacts=0;
+ for(float x:{614.f,800.f,958.f,1301.f})for(float y:{1195.f,1295.f,1396.f}){
+  Strip fresh;
+  point.tip={x,y};point.placed={1510,1050};
+  require(fresh.sample(point,1,.20),"missed cursor crossing a rounded corner or gutter");
+  for(int k=0;k<60;k++)require(fresh.sample(point,1,.21+k/143.),"edge target lost at rest");
+  contacts++;
+ }
+ for(V p:{V{609,1265},V{1306,1288},V{791,1190},V{900,1400},V{609,1190},V{1306,1400}}){
+  Strip fresh;point.tip={550,1150};point.placed=p;
+  require(fresh.sample(point,1,.25),"partial body overlap was missed");
+  contacts++;
+ }
+ point.tip={880,1250};point.placed={930,1210};
+ require(strip.sample(point,1,.4),"inside strip");
+ probe::taskTarget=nullptr;
+ require(strip.sample(point,1,.46),"transient XAML gap caused a hand-off");
+ require(!strip.sample(point,1,.55),"stale strip remained active");
+ probe::taskHit=nullptr;
+ probe::taskTarget=probe::shellTarget=nullptr;
+ DestroyWindow(preview);DestroyWindow(panel);
+ UnregisterClassW(L"XamlExplorerHostIslandWindow",mod);
+ UnregisterClassW(L"TopLevelWindowForOverflowXamlIsland",mod);
+ constexpr int rates[]={60,75,90,120,143,144,165,180,240};
+ constexpr float scales[]={1.f,1.25f,1.5f,1.75f,2.f};
+ int checked=0;
  probe::TrialScheme scheme;scheme.reset(0);probe::trial=&scheme;
  int small=0,full=0;
  {
   PointerLease lease;
-  require(lease.preview(true)&&!scheme.writes,"preview without pointer ownership");
+  require(lease.previewFallback()&&!scheme.writes,"preview without pointer ownership");
   for(int id=0;id<Count;id++){
    require(lease.acquire(themes[id]),"could not lease preview roles");
    auto measure=[&](int index){
@@ -29,13 +85,75 @@ inline void thumbnailQA(){
    small=measure(0);
    auto beam=scheme.slots[2];
    int start=scheme.writes;
-   for(int j=0;j<500;j++)require(lease.preview(true),"preview pin");
+   require(lease.previewFallback(),"preview pin");
    full=measure(0);
    require(lease.onPreview()&&measure(1)==full&&full>=9&&full>=3*small&&scheme.writes==start+2&&
            beam==scheme.slots[2]&&lease.safe(),"thumbnail kept a tiny dot or reinstalled roles");
-   require(lease.preview(false)&&!lease.onPreview()&&measure(0)==small&&measure(1)==small&&
+   require(lease.finishPreview()&&!lease.onPreview()&&measure(0)==small&&measure(1)==small&&
            scheme.writes==start+4&&beam==scheme.slots[2],"preview exit did not return to the normal overlay");
-   require(lease.preview(true),"re-enter");
+   // Ask Windows to rasterize the created HCURSOR at its true size
+   // and compare every pixel using the physical hotspot, never a
+   // manually resized preview. Exercise drag, movement and role changes.
+   for(int hz:rates)for(float scale:scales){
+    DesktopFrames frames;Region region;PreviewCursor cursor;
+    Pet m;m.cfg.theme=id;m.cfg.size=50;m.cfg.distance=35;m.screen=rect(-2560,0,2560,1440);
+    m.reset({-1620,1416});
+    Paint g;Surface sample;sample.create(g,512,512);
+    double t=0;
+    for(int n=0;n<28;n++){
+     // Uneven presentation, including one 42 ms frame. Check that the
+     // next pose is current even after missing several display ticks.
+     float dt=n==16?.042f:(1.f+.095f*sin(n*1.4f))/hz;
+     t+=dt;
+     int x=int(round((-1620+172*sin(n*.15f))*scale)),y=int(round((1303+49*cos(n*.31f))*scale));
+     bool hand=n>=10&&n<14;
+     m.advance({x/scale,y/scale},dt,hand);
+     if(n==13)m.event(Event::Down);
+     if(n==24)m.event(Event::Up);
+     V home=m.anchor;
+     region.update(m,scale,t);
+     auto& frame=frames.draw(m,region,scale,false);
+     int hx=x-region.x,hy=y-region.y;
+     int prior=scheme.writes;
+     require(cursor.compose(lease,frame,hx,hy,hand,t),"native transfer failed");
+     require(scheme.writes==prior+1,"skipped refresh or published an intermediate pin");
+     HCURSOR pic=scheme.slots[hand?1:0];
+     auto hot=cursor.image.hot();int size=cursor.image.size();
+     require(size<=sample.w&&cursor.image.intact(pic)&&scheme.slots[2]==beam,"bad cursor metadata");
+     memset(sample.bits,0,size_t(sample.w)*sample.h*4);
+     require(!!DrawIconEx(sample.dc,0,0,pic,0,0,0,nullptr,DI_NORMAL),"native rendering failed");
+     GdiFlush();
+     int body=0;
+     for(int j=0;j<frame.h;j++)for(int i=0;i<frame.w;i++){
+      int sx=i-hx+hot.x,sy=j-hy+hot.y;
+      C expected=reinterpret_cast<C*>(frame.bits)[j*frame.w+i];
+      C got=sx>=0&&sy>=0&&sx<size&&sy<size?reinterpret_cast<C*>(sample.bits)[sy*sample.w+sx]:0;
+      if(got!=expected)for(int shift:{0,8,16,24})
+       require(abs(int(expected>>shift&255)-int(got>>shift&255))<=2,"miniature, offset or dimmed cursor");
+      if((abs(i-hx)>15*scale||abs(j-hy)>15*scale)&&(got>>24)>100)body++;
+     }
+     require(body>100&&(m.anchor-home).len2()==0&&m.drawSize()==50,"missing or displaced companion");
+     int writes=scheme.writes;
+     require(cursor.compose(lease,frame,hx,hy,hand,t+.001)&&scheme.writes==writes,"duplicate role write");
+     checked++;
+    }
+    require(lease.finishPreview(),"end at the edge");
+    auto& edge=frames.draw(m,region,scale,false);
+    for(int i:{2,3,waitRole,waitRole+1}){
+     require(cursor.compose(lease,edge,int(round(m.tip.x*scale))-region.x,
+         int(round(m.tip.y*scale))-region.y,i,.50+i*.01)&&cursor.image.intact(scheme.slots[i]),
+         "edge pointer shape changed layers");
+    }
+    require(lease.finishPreview()&&measure(2)==small&&measure(3)==small,"edge pin not restored");
+    beam=scheme.slots[2];
+    probe::getCenter(scheme.slots[waitRole],true,nullptr,nullptr,themes[id].accent);
+    scheme.delayRole=0;scheme.failuresLeft=1;
+    cursor.reset();
+    auto& frame=frames.draw(m,region,scale,false);
+    require(!cursor.compose(lease,frame,int(round(m.tip.x*scale))-region.x,
+            int(round(m.tip.y*scale))-region.y,false,1.)&&measure(0)==full&&measure(1)==full,
+            "a refused native cursor left a missing tip");
+   }
    lease.release();
    require(!lease.onPreview()&&visibleRoles()&&probe::getCenter(scheme.slots[0])==probe::savedArrow&&
            probe::getCenter(scheme.slots[1])==probe::savedHand,"pausing on preview left an override");
@@ -43,47 +161,15 @@ inline void thumbnailQA(){
   for(int role:{0,1}){
    require(lease.acquire(themes[Turtle]),"preview failure case setup");
    scheme.delayRole=role;scheme.failuresLeft=1;
-   require(!lease.preview(true),"ignored a failed shell cursor write");
+   require(!lease.previewFallback(),"ignored a failed shell cursor write");
    lease.release();
    require(!lease.restoreError()&&visibleRoles()&&probe::getCenter(scheme.slots[0])==probe::savedArrow&&
            probe::getCenter(scheme.slots[1])==probe::savedHand,"partial preview update did not recover");
   }
  }
  probe::trial=nullptr;
- int checked=0;
- for(float scale:{1.f,1.25f,1.5f,2.f}){
-  auto px=[&](float x){return LONG(round(x*scale));};
-  RECT tile{px(box.left),px(box.top),px(box.right),px(box.bottom)};
-  auto area=Strip::logical(tile,scale);
-  Strip strip;Pet m;m.cfg.theme=Turtle;m.cfg.size=50;m.cfg.distance=24;
-  m.screen=screen;m.reset({-1620,1416});
-  DesktopFrames frames;Region region;
-  for(int n=0;n<196;n++){
-   double t=n/60.;float dt=1.f/60;
-   bool visible=n>=12&&n<150;
-   V p{float(-1620+270*sin(.066*n)),n<32||n>=150?1416.f:1308.f+50.f*sin(.12f*n)};
-   m.advance(p,dt);
-   auto host=reinterpret_cast<HWND>(uintptr_t(n<88?1:2));
-   strip.observe(visible&&n!=52&&n!=53?host:nullptr,area,t);
-   V home=m.anchor;
-   {
-    Strip::Placement placement(strip,m,dt);
-    if(n>25&&n<150){
-     require(strip.native(t)&&strip.side==Strip::Top,"moving across thumbnails changed edge");
-     region.update(m,scale,t);frames.draw(m,region,scale,true);
-     auto out=m.body.outlineBox;
-     require(m.placed.y+out.bottom<=area.top-1&&height(out)>30&&height(out)<85,
-             "preview covered the raised companion or resized the model");
-     checked++;
-    }
-    if(n==195)require(!strip.native(t)&&(home-m.anchor).len()<.01f,"preview displacement leaked after exit");
-   }
-   require((m.tip-p).len2()<.001f&&(m.anchor-home).len2()<.001f&&m.screen.bottom==screen.bottom&&
-           m.drawSize()==50,"preview changed hit target, pose, size or screen");
-  }
- }
- printf("PASS 6 preview colours, %d -> %d px native dot, partial restore, %d unobscured Squirtle frames on 4 DPIs\n",
-        small,full,checked);
+ printf("PASS XAML, tray, restore, %d edges, %d -> %d px contact, %d native frames, %d pets at %zu rates x %zu DPIs\n",
+        contacts,small,full,checked,Count,std::size(rates),std::size(scales));
 }
 inline void readingQA(){
  // An older user's sleep preference must not disable reading or naps.

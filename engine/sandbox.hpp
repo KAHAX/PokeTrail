@@ -204,6 +204,11 @@ inline BOOL location(POINT* p){
 }
 // The test result must not depend on which window is open on the user's desktop.
 inline HWND foreground=nullptr;
+// Synthetic test coordinates must never resolve to an actual user window.
+inline HWND shellTarget=nullptr,taskTarget=nullptr;
+inline HWND (*taskHit)(POINT)=nullptr;
+inline HWND windowAt(POINT p){return taskHit?taskHit(p):taskTarget;}
+inline HWND shellWindow(){return shellTarget;}
 inline bool confined=false,caret=false;
 inline HWND foregroundWindow(){return foreground;}
 inline BOOL cursorClip(RECT* r){*r=confined?RECT{530,410,531,411}:RECT{-8192,-8192,8192,8192};return TRUE;}
@@ -260,6 +265,8 @@ inline BOOL present(HWND h,HDC,POINT* where,SIZE* s,HDC source,POINT*,COLORREF,B
 #define GetCursorInfo trail::probe::info
 #define GetCursorPos trail::probe::location
 #define GetForegroundWindow trail::probe::foregroundWindow
+#define WindowFromPoint trail::probe::windowAt
+#define GetShellWindow trail::probe::shellWindow
 #define GetClipCursor trail::probe::cursorClip
 #define GetGUIThreadInfo trail::probe::guiInfo
 #define GetAsyncKeyState trail::probe::key
@@ -272,6 +279,8 @@ inline BOOL present(HWND h,HDC,POINT* where,SIZE* s,HDC source,POINT*,COLORREF,B
 #undef GetCursorInfo
 #undef GetCursorPos
 #undef GetForegroundWindow
+#undef GetShellWindow
+#undef WindowFromPoint
 #undef GetClipCursor
 #undef GetGUIThreadInfo
 #undef RegisterRawInputDevices

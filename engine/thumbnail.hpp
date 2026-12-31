@@ -5,168 +5,222 @@ inline bool keepDuringPeek(HWND layer){
  BOOL exclude=TRUE;
  return SUCCEEDED(DwmSetWindowAttribute(layer,DWMWA_EXCLUDED_FROM_PEEK,&exclude,sizeof(exclude)));
 }
-// Some taskbar thumbnail hosts occupy a shell layer above ordinary
-// topmost HWNDs. Keep the pet out of the card without changing the
-// physical cursor, the model scale, the walking path or the user's DPI.
+
+// Windows 11 can host the very small taskbar thumbnail strip inside a
+// monitor-sized, transparent XamlExplorerHostIslandWindow. Both its outer
+// and extended frame bounds cover the monitor. Test the actual hit, never
+// the host rectangle or a guess based on an adjacent Explorer popup.
 struct TaskPreview {
- enum Side {None,Top,Bottom,Left,Right};
  HWND card=nullptr;
- R box{};
- Side side=None;
- double pollAt=0,seen=-10;
- Damped x,y;
- bool locked=false;
- float approaching=0;
- void unlock(){locked=false;approaching=0;}
- static bool match(const wchar_t* name,bool shell,bool popup,R r,R screen){
-  if(r.right<=screen.left||r.bottom<=screen.top||r.left>=screen.right||r.top>=screen.bottom)return false;
-  if(width(r)<68||height(r)<34||width(r)>width(screen)+96||height(r)>height(screen)+96)return false;
-  if(width(r)>.83f*width(screen)&&height(r)>.73f*height(screen))return false;
-  if(!wcscmp(name,L"TaskListThumbnailWnd"))return true;
-  if(!shell)return false;
-  if(!wcscmp(name,L"Shell_TrayWnd")||!wcscmp(name,L"Shell_SecondaryTrayWnd")||
-     !wcscmp(name,L"WorkerW")||!wcscmp(name,L"Progman")||!wcscmp(name,L"CabinetWClass")||
-     !wcscmp(name,L"ExploreWClass")||!wcscmp(name,L"#32768")||!wcscmp(name,L"tooltips_class32"))return false;
-  // XAML class names vary between Windows builds. Fall back to the
-  // taskbar process's own captionless flyouts near a monitor edge.
-  bool host=!wcscmp(name,L"Xaml_WindowedPopupClass")||
-            !wcscmp(name,L"XamlExplorerHostIslandWindow")||
-            !wcscmp(name,L"Windows.UI.Composition.DesktopWindowContentBridge")||
-            !wcscmp(name,L"TopLevelWindowForOverflowXamlIsland")||
-            !wcscmp(name,L"Windows.UI.Core.CoreWindow")||
-            !wcscmp(name,L"Microsoft.UI.Content.PopupWindowSiteBridge");
-  if(!host&&!popup)return false;
-  float dy=min(abs(r.top-screen.top),abs(screen.bottom-r.bottom));
-  float dx=min(abs(r.left-screen.left),abs(screen.right-r.right));
-  return (dy<152&&height(r)<=min(515.f,.65f*height(screen)))||
-         (dx<152&&width(r)<=min(515.f,.65f*width(screen)));
+ double seen=-1,pollAt=0,lastSample=-1;
+ V prior{},witness{};
+ // The inward normal of the taskbar edge, in monitor coordinates.
+ V inward{0,-1};
+ void monitor(const RECT& screen,const RECT& work){
+  auto depth=screen.bottom-work.bottom;inward={0,-1};
+  if(work.top-screen.top>depth){depth=work.top-screen.top;inward={0,1};}
+  if(work.left-screen.left>depth){depth=work.left-screen.left;inward={1,0};}
+  if(screen.right-work.right>depth)inward={-1,0};
  }
- static R logical(RECT r,float k){return {r.left/k,r.top/k,r.right/k,r.bottom/k};}
- void sample(HWND layer,const Pet& m,float scale,double now){
-  if(now<pollAt||!IsWindowVisible(layer))return;
-  pollAt=now+.025;
-  const auto& screen=m.screen;
-  float edge=min(min(m.tip.x-screen.left,screen.right-m.tip.x),
-                 min(m.tip.y-screen.top,screen.bottom-m.tip.y));
-  if(!card&&edge>768.f)return;
-  HWND found=nullptr;R candidate{};
-  // Only inspect nearby shell geometry and class names. No titles,
-  // pixels, file names, or global event/keyboard hooks are needed.
-  DWORD shell=0,bar=0;
-  // A XAML child can receive the hover even when its top-level host
-  // isn't in the ordinary Z order. Keep a visible host through changes
-  // of its child thumbnail and the Explorer preview animation.
-  POINT p{LONG(round(m.tip.x*scale)),LONG(round(m.tip.y*scale))};
-  HWND direct=GetAncestor(WindowFromPoint(p),GA_ROOT),walk=layer;
-  for(int i=-2;i<48;++i){
-   HWND h=i==-2?card:direct;
-   if(i>=0){
-    h=GetWindow(walk,GW_HWNDPREV);
-    if(!h||h==walk)break;
-    walk=h;
-    if(h==card||h==direct)continue;
-   }
-   if(!h||h==layer||(i==-1&&h==card))continue;
-   RECT r{};
-   if(!IsWindowVisible(h)||IsIconic(h)||!GetWindowRect(h,&r))continue;
-   R bounds=logical(r,scale);
-   if(width(bounds)<68||height(bounds)<34||
-      (width(bounds)>.83f*width(screen)&&height(bounds)>.73f*height(screen)))continue;
-   if(!contains(inset(bounds,-74.f),m.tip)&&!contains(inset(bounds,-m.drawSize()*.78f),m.anchor))continue;
-   wchar_t name[100]{};
-   if(!GetClassNameW(h,name,100))continue;
-   DWORD owner=0;GetWindowThreadProcessId(h,&owner);
-   if(!shell){
-    GetWindowThreadProcessId(GetShellWindow(),&shell);
-    if(HWND taskbar=FindWindowW(L"Shell_TrayWnd",nullptr))GetWindowThreadProcessId(taskbar,&bar);
-   }
-   LONG_PTR style=GetWindowLongPtrW(h,GWL_STYLE);
-   if(!match(name,owner&&(owner==shell||owner==bar),(style&WS_POPUP)&&!(style&WS_CAPTION),bounds,screen))continue;
-   DWORD cloak=0;
-   if(SUCCEEDED(DwmGetWindowAttribute(h,DWMWA_CLOAKED,&cloak,sizeof cloak))&&cloak)continue;
-   RECT frame{};
-   if(SUCCEEDED(DwmGetWindowAttribute(h,DWMWA_EXTENDED_FRAME_BOUNDS,&frame,sizeof frame))&&
-      frame.right>frame.left&&frame.bottom>frame.top)bounds=logical(frame,scale);
-   found=h;candidate=bounds;break;
+ static bool match(const wchar_t* name,bool shell){
+  return shell&&(!wcscmp(name,L"XamlExplorerHostIslandWindow")||
+                 !wcscmp(name,L"TaskListThumbnailWnd")||
+                 !wcscmp(name,L"Xaml_WindowedPopupClass"));
+ }
+ static HWND hit(V at,float scale){
+  POINT p{LONG(round(at.x*scale)),LONG(round(at.y*scale))};
+  HWND leaf=WindowFromPoint(p);
+  if(!leaf)return nullptr;
+  HWND root=GetAncestor(leaf,GA_ROOT);
+  wchar_t name[96]{};
+  if(!root||!GetClassNameW(root,name,96)||!match(name,true))return nullptr;
+  DWORD pid=0,shell=0;
+  if(!GetWindowThreadProcessId(root,&pid)||!pid)return nullptr;
+  GetWindowThreadProcessId(GetShellWindow(),&shell);
+  if(shell!=pid){
+   HWND tray=FindWindowW(L"Shell_TrayWnd",nullptr);
+   if(!tray||!GetWindowThreadProcessId(tray,&shell)||pid!=shell)return nullptr;
   }
-  observe(found,candidate,now);
+  return root;
  }
- void observe(HWND found,R candidate,double now){
-  if(found){
-   if(found!=card||abs(candidate.top-box.top)>96||abs(candidate.left-box.left)>160){
-    side=None;unlock();
-   }
-   if(abs(candidate.top-box.top)>4||abs(candidate.left-box.left)>4||
-      abs(candidate.right-box.right)>4||abs(candidate.bottom-box.bottom)>4)unlock();
-   card=found;box=candidate;seen=now;
-  }else if(card&&now-seen>.07){
-   // Ignore the short break between adjacent thumbnail groups.
-   card=nullptr;side=None;unlock();
-  }
+ void observe(HWND found,double now){
+  if(found){card=found;seen=now;}
+  else if(now-seen>.110)card=nullptr;
  }
- bool native(double now)const{return card||now-seen<.16;}
- bool moving()const{return abs(x.v)+abs(y.v)>.03f;}
- // An extremity can move farther than the previous frame predicts.
- // Constrain this frame's final silhouette once it reaches the edge.
- R work(R screen)const{
-  if(!locked||!card)return screen;
-  if(side==Top)screen.bottom=min(screen.bottom,box.top-3);
-  if(side==Bottom)screen.top=max(screen.top,box.bottom+3);
-  if(side==Left)screen.right=min(screen.right,box.left-3);
-  if(side==Right)screen.left=max(screen.left,box.right+3);
-  return screen;
+ float depth(V v,R r)const{
+  if(inward.x!=0)return inward.x>0?v.x-r.left:r.right-v.x;
+  return inward.y>0?v.y-r.top:r.bottom-v.y;
  }
- // Follow one long edge for the entire strip. Choosing another edge as
- // a limb moves would send the pet through the card. A narrow gap near
- // the taskbar is usable only if it fits the animated silhouette.
- static Side choose(R r,R screen,float size,V tip){
-  float room=size*1.45f+12;
-  float l=r.left-screen.left,t=r.top-screen.top;
-  float b=screen.bottom-r.bottom,a=screen.right-r.right;
-  auto best=[&](float first,float last,float p,float mid,Side before,Side after){
-   if(first<room&&last<room)return None;
-   if(first<room)return after;
-   if(last<room)return before;
-   return p<mid?before:after;
+ bool sample(const Pet& m,float scale,double now){
+  V delta=m.tip-prior;
+  if(now<pollAt&&delta.len2()<sq(6))return card!=nullptr;
+  float dt=float(now-lastSample);
+  prior=m.tip;lastSample=now;
+  const R& box=m.body.outlineBox;
+  bool drawn=width(box)>0&&height(box)>0&&m.opacity>.002f;
+  V body=drawn?m.placed+middle(box):m.anchor;
+  float band=min(depth(m.tip,m.screen),depth(body,m.screen));
+  bool nearBar=band<460+m.drawSize();
+  // The normal desktop needs only a sparse direct check. While moving
+  // through the strip, use this display frame's silhouette and hotspot.
+  pollAt=now+(card||nearBar?.004:.022);
+  HWND found=nullptr;
+  auto test=[&](V v){
+   if(found||!contains(m.screen,v))return;
+   if(auto w=hit(v,scale)){found=w;witness=v;}
   };
-  Side alongX=best(t,b,tip.y,middle(r).y,Top,Bottom);
-  Side alongY=best(l,a,tip.x,middle(r).x,Left,Right);
-  if(width(r)>=height(r)*.82f)return alongX!=None?alongX:alongY;
-  return alongY!=None?alongY:alongX;
- }
- V offset(V root,V tip,R outline,float size,R screen,float dt){
-  if(!card&&x.x==0&&y.x==0&&x.v==0&&y.v==0)return {};
-  if(!card){side=None;unlock();}
-  V goal{};
-  if(card){
-   approaching+=dt;
-   if(side==None)side=choose(box,screen,size,tip);
-   float pad=size*.655f+4;
-   if(side==Top)goal.y=min(0.f,box.top-root.y-max(pad,outline.bottom+4));
-   if(side==Bottom)goal.y=max(0.f,box.bottom-root.y+max(pad,-outline.top+4));
-   if(side==Left)goal.x=min(0.f,box.left-root.x-max(pad,outline.right+4));
-   if(side==Right)goal.x=max(0.f,box.right-root.x+max(pad,-outline.left+4));
+  test(m.tip);
+  if(!found&&(nearBar||card)){
+   test(body);
+   // Keep one proven point inside this popup while crossing the gutter
+   // or its rounded corners. Forget it as soon as we are clear.
+   float halo=48.f+.68f*m.drawSize();
+   if(card&&min((m.tip-witness).len2(),(body-witness).len2())<sq(halo))test(witness);
+   if(!found&&band<88)test(m.tip+inward*90.f);
+   // Look ahead by a frame, without moving the pet or its hit point.
+   if(!found&&dt>0&&dt<.07f&&delta.len2()>4.f)
+    test(m.tip+delta*min(.014f/dt,54.f/delta.len()));
+   // Detect the first ear, wing or edge of the dot crossing the strip
+   // before the centre gets there. Never move or scale the animation.
+   auto rim=[&](V p,float x,float y){
+    for(float a:{-1.f,1.f}){
+     test(p+V{0,a*y});test(p+V{a*x,0});
+     test(p+V{a*x,-y});test(p+V{a*x,y});
+    }
+   };
+   if(!found)rim(body,(drawn?width(box)*.5f:.53f*m.drawSize())+14,
+                       (drawn?height(box)*.5f:.53f*m.drawSize())+14);
+   if(!found)rim(m.tip,18,18);
   }
-  float speed=card?36.f:27.f;
-  x.to(goal.x,speed,1.f,min(dt,.033f));y.to(goal.y,speed,1.f,min(dt,.033f));
-  if(side!=None&&(approaching>=.16f||(goal-V{x.x,y.x}).len2()<2.25f))locked=true;
-  // Once parked, cancel perpendicular travel in both directions.
-  // Otherwise a rapid movement toward the far edge pulls the entire
-  // silhouette past the strip, followed by a second correction.
-  if(locked){x={goal.x,0};y={goal.y,0};}
-  V shift{x.x,y.x};
-  if(side==None&&shift.len2()<.00001f){x={};y={};shift={};}
-  return shift;
+  observe(found,now);
+  return card!=nullptr;
  }
- // This is a presentation constraint. Do not feed it back into gait,
- // grip, hit testing or the next frame's monitor geometry.
- struct Placement {
-  Pet& pet;V root;R screen;
-  Placement(TaskPreview& preview,Pet& m,float dt):pet(m),root(m.anchor),screen(m.screen){
-   m.anchor+=preview.offset(root,m.tip,m.body.outlineBox,m.drawSize(),screen,dt);
-   m.screen=preview.work(screen);
+};
+
+// Put the *current* rendered pose and pointer into one real cursor while
+// over a shell preview. The shell composites the cursor after the preview,
+// so the model follows the hotspot without being scaled with its contents.
+// Retain physical pixels, including the real non-central hotspot. Never
+// draw into a shared cursor and never use a device-independent 32 px copy.
+class PreviewBitmap {
+ HBITMAP color=nullptr,mask=nullptr;
+ C* bits=nullptr;
+ int side=0,hx=-1,hy=-1,smallFrames=0;
+ bool allocate(int n){
+  if(color&&mask&&side==n)return true;
+  clear();
+  BITMAPINFO info{};auto& b=info.bmiHeader;
+  b.biSize=sizeof b;b.biWidth=n;b.biHeight=-n;b.biPlanes=1;b.biBitCount=32;
+  color=CreateDIBSection(nullptr,&info,DIB_RGB_COLORS,reinterpret_cast<void**>(&bits),nullptr,0);
+  if(!color||!bits){clear();return false;}
+  vector<BYTE> binary(size_t(n)*n/8,0);
+  mask=CreateBitmap(n,n,1,1,binary.data());
+  if(!mask){clear();return false;}
+  side=n;smallFrames=0;return true;
+ }
+ void clear(){
+  if(color)DeleteObject(color);
+  if(mask)DeleteObject(mask);
+  color=mask=nullptr;bits=nullptr;side=0;hx=hy=-1;
+ }
+ static C straight(C c){
+  // Direct2D stores premultiplied colour. CreateIconIndirect expects
+  // straight RGB and applies alpha itself. Passing premultiplied pixels
+  // straight through would darken the white outer contour twice.
+  unsigned a=c>>24;
+  if(!a||a==255)return c;
+  auto channel=[&](unsigned v){return min(255u,((v&255u)*255u+a-1)/a);};
+  return (a<<24)|(channel(c>>16)<<16)|(channel(c>>8)<<8)|channel(c);
+ }
+public:
+ PreviewBitmap()=default;
+ PreviewBitmap(const PreviewBitmap&)=delete;
+ ~PreviewBitmap(){clear();}
+ int size()const{return side;}
+ POINT hot()const{return {hx,hy};}
+ // Crop transparent margins, not the silhouette. The model and its
+ // shadow, FX and pointer are already premultiplied in the same DIB.
+ bool capture(const Surface& frame,int tipX,int tipY,bool& changed){
+  changed=false;
+  if(!frame.bits||tipX<0||tipY<0||tipX>=frame.w||tipY>=frame.h)return false;
+  const auto data=reinterpret_cast<const C*>(frame.bits);
+  int l=tipX,t=tipY,r=l,b=t;
+  for(int j=0;j<frame.h;j++){
+   const C* p=data+size_t(j)*frame.w;
+   int a=0,z=frame.w-1;
+   while(a<=z&&!(p[a]>>24))++a;
+   if(a>z)continue;
+   while(z>a&&!(p[z]>>24))--z;
+   l=min(l,a);r=max(r,z);t=min(t,j);b=max(b,j);
   }
-  ~Placement(){pet.anchor=root;pet.screen=screen;}
- };
+  if(r-l<5||b-t<5)return false;
+  int n=(max(r-l+1,b-t+1)+2+31)&~31;
+  if(n>1024)return false;
+  // Retain a high-water mark through turns, arm swings and fast flicks.
+  // Repeated changes of cursor dimensions can restart driver composition.
+  if(side<=n+64)smallFrames=0;
+  if(side>=n&&(side<=n+64||++smallFrames<90))n=side;
+  if(!allocate(n))return false;
+  int x=clamp(hx<0?side/2:hx,tipX-l+1,side-2-(r-tipX));
+  int y=clamp(hy<0?side/2:hy,tipY-t+1,side-2-(b-tipY));
+  if(hx!=x||hy!=y)changed=true;
+  hx=x;hy=y;
+  int ox=tipX-hx,oy=tipY-hy;
+  for(int j=0;j<side;++j){
+   C* row=bits+size_t(side)*j;
+   int sy=oy+j;
+   for(int i=0;i<side;++i){
+    int sx=ox+i;
+    C value=sy>=t&&sy<=b&&sx>=l&&sx<=r?straight(data[size_t(sy)*frame.w+sx]):0;
+    changed|=row[i]!=value;row[i]=value;
+   }
+  }
+  return true;
+ }
+ HCURSOR make()const{
+  if(!color||!mask||hx<0||hy<0)return nullptr;
+  ICONINFO info{FALSE,DWORD(hx),DWORD(hy),mask,color};
+  return CreateIconIndirect(&info);
+ }
+ bool intact(HCURSOR cursor)const{
+  ICONINFO info{};
+  if(!cursor||!GetIconInfo(cursor,&info))return false;
+  BITMAP bm{};
+  bool ok=!info.fIcon&&info.xHotspot==DWORD(hx)&&info.yHotspot==DWORD(hy)&&
+          GetObjectW(info.hbmColor,sizeof bm,&bm)&&bm.bmWidth==side&&bm.bmHeight==side;
+  if(info.hbmColor)DeleteObject(info.hbmColor);
+  if(info.hbmMask)DeleteObject(info.hbmMask);
+  return ok;
+ }
+};
+struct PreviewCursor {
+ PreviewBitmap image;
+ int active=-1;
+ bool failed=false;
+ double last=-1,verifyAt=-1;
+ void reset(){active=-1;last=verifyAt=-1;failed=false;}
+ bool compose(PointerLease& lease,const Surface& frame,int x,int y,int role,double now){
+  if(!lease.inUse()||failed||role<0||role>=cursorRoles)return false;
+  // Desktop already paces the render to the active monitor. A second
+  // 60 Hz clock makes the pet judder on a 120/144/165/240 Hz display.
+  // Coalesce only duplicate reports within the same display frame.
+  if(active==role&&now-last<.002)return true;
+  last=now;
+  int prior=image.size();
+  bool changed=false;
+  if(image.capture(frame,x,y,changed)){
+   bool check=active!=role||prior!=image.size()||now>=verifyAt;
+   bool same=!changed&&active==role;
+   if((same||lease.publishPreview(image.make(),role))&&(!check||image.intact(systemShape(role)))){
+    if(check)verifyAt=now+.32;
+    active=role;return true;
+   }
+  }
+  // Do not hide the regular layer if the driver rejected or resized
+  // the cursor. Restore the full-size contact and stop retrying until exit.
+  active=-1;failed=true;
+  if(!lease.previewFallback())lease.release();
+  return false;
+ }
 };
 }

@@ -5,6 +5,8 @@ struct Earlier{
  const wchar_t *type,*mutex,*exe;
 };
 constexpr Earlier editions[]={
+ {L"PokeTrail.Desktop.2.3.4",L"Local\\PokeTrail.Desktop.2.3.4",L"PokeTrail.exe"},
+ {L"PokeTrail.Desktop.2.3.3",L"Local\\PokeTrail.Desktop.2.3.3",L"PokeTrail.exe"},
  {L"PokeTrail.Desktop.2.3.2",L"Local\\PokeTrail.Desktop.2.3.2",L"PokeTrail.exe"},
  {L"PokeTrail.Desktop.2.3.1",L"Local\\PokeTrail.Desktop.2.3.1",L"PokeTrail.exe"},
  {L"PokeTrail.Desktop.2.3.0",L"Local\\PokeTrail.Desktop.2.3.0",L"PokeTrail.exe"},
