@@ -4,7 +4,7 @@
 namespace trail {
 inline void thumbnailQA(){
  using Strip=TaskPreview;
- require(Strip::match(L"XamlExplorerHostIslandWindow",true)&&Strip::match(L"TaskListThumbnailWnd",true)&&
+ require(Strip::match(L"XamlExplorerHostIslandWindow",true)&&!Strip::match(L"TaskListThumbnailWnd",true)&&
          Strip::match(L"Xaml_WindowedPopupClass",true),"taskbar host not recognized");
  for(auto name:{L"Shell_TrayWnd",L"Shell_SecondaryTrayWnd",L"CabinetWClass",L"tooltips_class32",L"#32768",
                 L"TopLevelWindowForOverflowXamlIsland",L"TrayNotifyWnd",L"OtherApp"})
@@ -27,12 +27,13 @@ inline void thumbnailQA(){
  probe::shellTarget=panel;probe::taskTarget=panel;
  Pet point;point.cfg.size=50;point.cfg.distance=35;point.screen=rect(0,0,2560,1440);
  point.reset({2260,1300});point.advance(point.tip,1.f/60);
+ point.body.outlineBox=around(V{},25,23);point.placed=point.anchor;point.opacity=1;
  Strip strip;V before=point.anchor;
  require(!strip.sample(point,1,0)&&(point.anchor-before).len2()==0,"tray diverted companion");
- probe::taskTarget=child;point.reset({950,1290});
+ probe::taskTarget=child;point.reset({950,1290});point.placed=point.anchor;
  require(strip.sample(point,1,.04)&&strip.card==preview,"full-screen XAML parent was rejected");
  strip.observe(nullptr,.064);require(strip.card==preview,"brief shell hand-off dropped preview");
- strip.observe(nullptr,.16);require(!strip.card,"preview leaked into normal desktop");
+ strip.observe(nullptr,.17);require(!strip.card,"preview leaked into normal desktop");
  // Hit only the real content, with a narrow gap between two cards.
  // At the taskbar, along each rim and around all four corners, both
  // centres can be out of the preview while its edge still hides ink.
@@ -43,12 +44,16 @@ inline void thumbnailQA(){
  point.body.outlineBox=around(V{},25,23);point.opacity=1;
  strip.monitor(RECT{0,0,2560,1440},RECT{0,0,2560,1392});
  point.tip={880,1425};point.placed={918,1415};
- require(strip.sample(point,1,.20),"popup opened behind stationary taskbar cursor");
+ require(!strip.sample(point,1,.20),"proximity alone moved a stationary pet to the cursor");
+ point.placed={918,1402};
+ require(strip.sample(point,1,.21),"popup opened across a stationary pet's outline");
  int contacts=0;
  for(float x:{614.f,800.f,958.f,1301.f})for(float y:{1195.f,1295.f,1396.f}){
   Strip fresh;
   point.tip={x,y};point.placed={1510,1050};
-  require(fresh.sample(point,1,.20),"missed cursor crossing a rounded corner or gutter");
+  require(!fresh.sample(point,1,.20),"a pointer corner alone must not transfer the pet");
+  point.placed={x,y};
+  require(fresh.sample(point,1,.205),"missed body crossing a rounded corner or gutter");
   for(int k=0;k<60;k++)require(fresh.sample(point,1,.21+k/143.),"edge target lost at rest");
   contacts++;
  }
@@ -117,13 +122,14 @@ inline void thumbnailQA(){
      auto& frame=frames.draw(m,region,scale,false);
      int hx=x-region.x,hy=y-region.y;
      int prior=scheme.writes;
-     require(cursor.compose(lease,frame,hx,hy,hand,t),"native transfer failed");
-     bool changedRole=n==10||n==14;
-     require(scheme.writes==prior+1+int(changedRole),"unexpected cursor refresh");
-     if(changedRole)require(measure(hand?0:1)==(hand?full:handSize),"pose stranded on inactive role");
+     auto reach=PreviewCursor::reach(m,scale);
+     require(cursor.compose(lease,frame,hx,hy,hand,t,0,true,reach),"native transfer failed");
+     require(scheme.writes==prior+2,"unpaired or duplicate cursor refresh");
+     require(cursor.image.intact(scheme.slots[hand?0:1]),"sibling role lost composite hotspot");
      HCURSOR pic=scheme.slots[hand?1:0];
-     auto hot=cursor.image.hot();int size=cursor.image.size();
-     require(size<=sample.w&&cursor.image.intact(pic)&&scheme.slots[2]==beam,"bad cursor metadata");
+     auto hot=cursor.image.hot();int size=max(cursor.image.size(),cursor.image.height());
+     if(size>sample.w)sample.create(g,size,size);
+     require(size<=1024&&cursor.image.intact(pic)&&scheme.slots[2]==beam,"bad cursor metadata");
      memset(sample.bits,0,size_t(sample.w)*sample.h*4);
      require(!!DrawIconEx(sample.dc,0,0,pic,0,0,0,nullptr,DI_NORMAL),"native rendering failed");
      GdiFlush();
@@ -138,10 +144,10 @@ inline void thumbnailQA(){
      }
      require(body>100&&(m.anchor-home).len2()==0&&m.drawSize()==50,"missing or displaced companion");
      int writes=scheme.writes;
-     require(cursor.compose(lease,frame,hx,hy,hand,t+.001)&&scheme.writes==writes,"duplicate role write");
+     require(cursor.compose(lease,frame,hx,hy,hand,t+.001,0,true,reach)&&scheme.writes==writes,"duplicate role write");
      checked++;
     }
-    require(lease.finishPreview(),"end at the edge");
+    require(lease.finishPreview()&&measure(0)==full&&measure(1)==handSize,"end at the edge");
     auto& edge=frames.draw(m,region,scale,false);
     for(int i:{2,3,waitRole,waitRole+1}){
      require(cursor.compose(lease,edge,int(round(m.tip.x*scale))-region.x,

@@ -42,6 +42,35 @@ struct Heading{
 };
 struct Pursuit {
  Heading yaw;
+ // A native cursor translates the entire image on every input report,
+ // even between our frames. Integrate the support relative to that moving
+ // origin. Applying the ordinary world-space spring unmodified would pull
+ // the feet back by a whole mouse stride on the next cursor upload.
+ bool carried=false;
+ void ride(V start,V mouse,V step,float h,float size,float space,V speedBefore){
+  V before=start+step;
+  V delta=feet-before;
+  float speed=moveVelocity.len()/size;
+  float run=smooth(.8f,4.6f,speed)*smooth(.015f,.125f,stride);
+  V tangent=(moveVelocity+step*(.20f/h)).unit();
+  V lead=tangent*(size*.31f+space*.255f);
+  lead.y+=(space*.39f+size*.082f)*abs(tangent.x);
+  V towards=(mouse-lead-before)*(1-exp(-h*15.f));
+  V local=mix(delta,towards,run);
+  // Use a soft velocity limit in logical units per second. A pet arriving
+  // with more than a body length of lag can ease into its first turn.
+  float approach=smooth(.98f,1.9f,(mouse-lead-before).len()/size);
+  float limit=h*((3.8f-1.60f*run+1.35f*approach)*size+.45f*space);
+  local*=limit/sqrt(limit*limit+local.len2());
+  // Hand the updated footing and measured gait back to the same walking
+  // planner. There is no residual display offset to discard at the edge.
+  feet=before+local;
+  V travel=(feet-start)/h;
+  float gain=1-exp(-h*(36.f+96.f*smooth(.008f,.040f,stillAge)));
+  spring.x.v=mix(speedBefore.x,travel.x,gain);
+  spring.y.v=mix(speedBefore.y,travel.y,gain);
+  spring.x.x=spring.y.x=0;lag={};guide=feet;
+ }
  Chase spring;
  Damped engagement,nod,bank,followThrough,camera,height,restSide,restLift,rotor,tug,turnForce;
  float plantedAfterGrip=0,gripFloor=0,plantLift=0;
@@ -263,8 +292,11 @@ struct Pursuit {
     if(norm>margin)guide+=pull*((norm-margin)/norm*(1-exp(-h*close*12.f)));
     guide+=(destination-guide)*(1-exp(-h*17.5f*softReturn*(1-observe)));
    }
+   V start=feet,speedBefore{spring.x.v,spring.y.v};
    lag=spring.sample(guide-last,h,tightness,size);
    feet=guide+lag;
+   bool riding=carried&&!drag&&!movingHome&&sleepy<=0&&stillAge<.040f;
+   if(riding)ride(start,mouse,step,h,size,space,speedBefore);
    float speed=V{spring.x.v,spring.y.v}.len()/size;
    steps=follow(steps,min(speed,32.f),23.f,h);
    travelling=follow(travelling,smooth(.20f,1.60f,steps),15.f,h);
@@ -287,6 +319,12 @@ struct Pursuit {
    V looking=ray+forward*(anticipation/sqrt(1+sq(forward.len()/.52f)));
    float front=smooth(-.85f,-.29f,direction.y);
    looking.y+=(.06f+.148f*front)*anticipation+.142f*advance*(1-smooth(.21f,.58f,length))+.142f*(1-focus)*(1-observe);
+   if(riding){
+    // Turn into a sustained sweep even when the moving support is
+    // still passing underneath us. Preserve the regular close gaze.
+    float running=smooth(1.4f,4.8f,activity)*smooth(.5f,2.8f,moveVelocity.len()/size);
+    looking=mix(looking,direction*max(.44f,looking.len()),.76f*running);
+   }
    float goal=face(looking);
    // Estimate angular motion from the measured ray only. Differentiating
    // a predicted gaze here would feed anticipation into itself.

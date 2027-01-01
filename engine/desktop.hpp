@@ -46,7 +46,8 @@ struct ForegroundSurface {
  bool fullscreen=false,exclusive=false;
  double next=0,modeAt=-1,exclusiveUntil=-1;
  static Kind classify(const wchar_t* name){
-  if(!wcscmp(name,L"WorkerW")||!wcscmp(name,L"Progman")||!wcscmp(name,L"Shell_TrayWnd")||
+  if(TaskPreview::match(name,true)||!wcscmp(name,L"TaskListThumbnailWnd")||
+     !wcscmp(name,L"WorkerW")||!wcscmp(name,L"Progman")||!wcscmp(name,L"Shell_TrayWnd")||
      !wcscmp(name,L"Shell_SecondaryTrayWnd")||!wcscmp(name,L"CabinetWClass"))return Shell;
   if(!wcscmp(name,L"GLFW30")||!wcscmp(name,L"LWJGL")||!wcscmp(name,L"Minecraft")||
      !wcscmp(name,L"UnrealWindow")||!wcscmp(name,L"UnityWndClass"))return Game;
@@ -139,12 +140,12 @@ struct CursorSample {
  HWND lastWindow=nullptr;
  double seen=0,textUntil=0,pointAt=-1,clipAt=-1,warpAt=-1;
  POINT trusted{},candidate{};
- bool defer=false,blocked=false,bridge=false;
+ bool defer=false,blocked=false,bridge=false,unreadable=false;
  // Time-based, so high polling rates do not consume the handoff in
  // one millisecond, and two missed 60 Hz frames do not cause a reset.
  static constexpr double grace=.075;
  bool sample(double now,POINT& pos,HCURSOR& shape,bool& hidden){
-  defer=blocked=bridge=false;
+  defer=blocked=bridge=unreadable=false;
   CURSORINFO info{sizeof(info)};
   SetLastError(ERROR_SUCCESS);
   bool ok=!!GetCursorInfo(&info);
@@ -157,7 +158,7 @@ struct CursorSample {
   SetLastError(ERROR_SUCCESS);
   if(!GetCursorPos(&pos)){
    bool denied=GetLastError()==ERROR_ACCESS_DENIED;
-   if(!denied&&last&&now-pointAt<=.05&&(!hidden||scene.menu())){defer=true;return false;}
+   if(!denied&&last&&now-pointAt<=.05&&(!ok||!hidden||scene.menu())){defer=true;return false;}
    *this={};blocked=denied;return false;
   }
   pointAt=now;
@@ -167,6 +168,9 @@ struct CursorSample {
   }
   scene.update(active,now);
   bool recent=last&&lastWindow==active&&now-seen<=grace;
+  // A failed query is not the same as Windows reporting a hidden
+  // cursor. It is safe to reuse a known role only within this window.
+  unreadable=!ok&&recent;
   if((scene.menu()||hidden)&&lockedPoint()){
    // Confirmed hide + clip hands off to the camera immediately. If
    // the pointer remains visible, time the clip from its first sample:
@@ -286,7 +290,9 @@ struct WindowsAbove {
    current=other;if(other==ignore)continue;
    if(!IsWindowVisible(other)||IsIconic(other))continue;
    if(!(GetWindowLongPtrW(other,GWL_EXSTYLE)&WS_EX_TOPMOST))continue;
-   if(GetWindowRect(other,&bounds)){h=other;return true;}
+   // A transparent island can cover an entire display on paper. It
+   // participates through its content hit mask, never this rectangle.
+   if(GetWindowRect(other,&bounds)&&!TaskPreview::island(other)){h=other;return true;}
   }
   return false;
  }
@@ -298,20 +304,23 @@ struct WindowsAbove {
 struct LayerOrder {
  // Some system surfaces always stay above application windows. Request
  // placement once per encounter, never fight these windows on a timer.
- array<HWND,12> tried{};
+ array<HWND,12> tried{},confirmed{};
  bool persistent=false;
+ double coveredAt=-1;
+ V contactPoint{};
  // A topmost window can remain above us after the one normal raise.
  // Confirm it is also the hit surface. Transparent monitor-sized hosts
  // and off-screen helpers must not force an expensive cursor handoff.
- bool blocks(POINT point)const{
-  if(!persistent)return false;
+ HWND blocker(POINT point)const{
+  if(!persistent)return nullptr;
   HWND hit=WindowFromPoint(point);
   HWND root=hit?GetAncestor(hit,GA_ROOT):nullptr;
-  return root&&std::find(tried.begin(),tried.end(),root)!=tried.end();
+  return root&&std::find(confirmed.begin(),confirmed.end(),root)!=confirmed.end()?root:nullptr;
  }
+ bool blocks(POINT point)const{return blocker(point)!=nullptr;}
  template<class List> bool check(List list,const RECT& pet,const RECT& pin){
   array<HWND,12> next{};size_t n=0;
-  bool refresh=false;HWND h;persistent=false;
+  bool refresh=false;HWND h;persistent=false;confirmed={};
   RECT r{},part{};
   while(n<next.size()&&list.next(h,r)){
    if(r.right-r.left<=1||r.bottom-r.top<=1)continue;
@@ -321,15 +330,41 @@ struct LayerOrder {
    if(known)InflateRect(&r,12,12);
    if(!IntersectRect(&part,&r,&pet)&&!IntersectRect(&part,&r,&pin))continue;
    if(known){
-    persistent=true;next[n++]=h;continue;
+    persistent=true;confirmed[n]=h;next[n++]=h;continue;
    }
    if(list.cloaked(h))continue;
    next[n++]=h;refresh=true;
   }
   tried=next;return refresh;
  }
- bool covered(HWND layer,const Pet& m,float scale,HWND other=nullptr,bool pinOnly=false){
-  RECT pin=m.cfg.keep?RECT{}:physicalBounds(m.tip,around(V{},13.f),scale);
+ bool coversBody(const Pet& m,float scale,double now,TaskPreview* strip=nullptr){
+  R box=m.body.outlineBox;
+  if(m.opacity<=.002f||width(box)<=0||height(box)<=0){coveredAt=-1;return false;}
+  V body=m.placed+middle(box);
+  if(persistent){
+   auto test=[&](V p){
+    HWND hit=blocker({LONG(round(p.x*scale)),LONG(round(p.y*scale))});
+    if(!hit)return false;
+    if(strip&&TaskPreview::classic(hit)){strip->observe(hit,now);strip->witness=p;}
+    coveredAt=now;contactPoint=p;return true;
+   };
+   if(test(body))return true;
+   float w=width(box)*.5f,h=height(box)*.5f;
+   for(float d:{-1.f,1.f})
+    if(test(body+V{d*w,0})||test(body+V{0,d*h})||
+       test(body+V{d*w*.78f,h*.78f})||test(body+V{d*w*.78f,-h*.78f}))return true;
+  }
+  // A Win32 tooltip or thumbnail can disappear from the hit test for
+  // one DWM commit. Keep only a recently proven overlap, at that point.
+  // Crossing a new surface or leaving the region must not inherit it.
+  if(now-coveredAt<=.085&&contains(around(body,width(box)*.5f+10,height(box)*.5f+10),contactPoint))
+   return true;
+  coveredAt=-1;return false;
+ }
+ bool covered(HWND layer,const Pet& m,float scale,HWND other=nullptr,bool pinOnly=false,bool software=false){
+  // A hardware marker cannot be occluded by an ordinary window. It
+  // must not trigger reordering or an enlarged system cursor on its own.
+  RECT pin=(pinOnly||software)&&!m.cfg.keep?physicalBounds(m.tip,around(V{},13.f),scale):RECT{};
   RECT pet=physicalBounds(m.placed,m.body.outlineBox,scale);
   // Repair before the first covered frame, not after the body vanishes.
   int margin=int(ceil(8*scale));InflateRect(&pet,margin,margin);
@@ -499,7 +534,7 @@ class Desktop {
   CursorSample cursor;
   LayerOrder order,pinOrder;
   TaskPreview preview;
-  PreviewCursor front,contact;
+  PreviewCursor front(PreviewCursor::AfterPresent),contact;
   bool transferred=false;
   bool sleepMode=false;
   auto report=[&](bool active,bool keep=false,int error=0){
@@ -611,6 +646,12 @@ class Desktop {
     }
     rate=float(monitorHz(mon));
    }
+   // Never demote a visible paired cursor on a single failed read.
+   // Refresh its public handle, since role contents may have changed.
+   if(cursor.unreadable&&transferred&&front.paired&&lease.inUse()&&!cursor.bridge){
+    shape=systemShape(front.active);
+    hidden=!shape;
+   }
    bool link=shape==LoadCursorW(nullptr,IDC_HAND);
    bool classic=shape==LoadCursorW(nullptr,IDC_ARROW);
    bool busy=shape==LoadCursorW(nullptr,IDC_WAIT)||shape==LoadCursorW(nullptr,IDC_APPSTARTING);
@@ -631,6 +672,11 @@ class Desktop {
    // Resume the same pose after a slow app switch. Only an explicit
    // suspension, device change or teleport should recenter the pet.
    float elapsed=min(.05f,float(now-last));last=now;
+   // Between reports Windows moved the last combined image by the full
+   // pointer delta. Only compensate while that image actually owns the
+   // pet. Keep the normal spring for an ordinary HWND, grips and falls.
+   m.path.carried=transferred&&front.active>=0&&lease.onPreview()&&
+               !m.dizzy.active()&&!m.dizzy.separated;
    m.advance(p,elapsed,link,precise,busy,text,edge);
    bool seenL=false,seenR=false,seenM=false;
    while(!input.empty()){
@@ -664,31 +710,66 @@ class Desktop {
      else if(resizePin(edge))role=3+edgeIndex(edge);
      else if(busy)role=shape==systemShape(waitRole)?waitRole:waitRole+1;
     }
-    bool raise=false,priority=false,pair=false;
+    bool raise=false,priority=false,pair=false,covered=false,holdPair=false;
     Surface& frame=frames->compose(m,region,scale,[&]{
      bool publish=role>=0&&!hidden&&!split;
-     pair=publish&&cursor.scene.priority(pos,m,scale);
-     priority=pair||(publish&&preview.sample(m,scale,now));
-     if(!priority&&shown){
-      raise=order.covered(layer,m,scale,split?pinLayer:nullptr);
-      if(publish&&order.persistent){
-       V body=(m.placed+middle(m.body.outlineBox))*scale;
-       priority=order.blocks(pos)||order.blocks({LONG(round(body.x)),LONG(round(body.y))});
-       pair=priority;
+     // Visibility controls who may publish. Geometry controls when a
+     // failed encounter ends. Do not retry a refused size on every hide,
+     // private application cursor, or transient loss of the public handle.
+     // A card can temporarily clear its pointer or select its own one.
+     // Leave the last valid pair untouched for a brief handover, without
+     // writing over that private shape. A real hide, secure desktop,
+     // locked pointer, closed preview or lost lease cannot latch it.
+     bool bridge=!publish&&!split&&transferred&&front.paired&&preview.card&&
+                 lease.onPreview()&&now-front.last<=CursorSample::grace;
+     bool shell=(publish||front.failed||bridge)&&preview.sample(m,scale,now);
+     holdPair=bridge&&shell;
+     covered=shell||((publish||front.failed)&&cursor.scene.priority(pos,m,scale));
+     if(!holdPair&&shown&&(!covered||!publish||front.failed)){
+      raise=order.covered(layer,m,scale,split?pinLayer:nullptr,false,software);
+      if(!covered&&(publish||front.failed)){
+       covered=order.coversBody(m,scale,now,&preview);
+       shell=covered&&preview.card;
       }
      }
+     priority=publish&&covered;
+     // A link can become an arrow before the next present. Leave the
+     // same complete image ready on both roles throughout the handoff.
+     pair=priority&&(role<2||shell);
      return (software&&!split)||(priority&&!front.failed);
     });
-    if(!priority)front.reset();
+    if(!priority&&!holdPair&&(!front.failed||!covered))front.reset();
     bool attempt=priority&&!front.failed;
-    bool transfer=attempt&&front.compose(lease,frame,pos.x-region.x,pos.y-region.y,role,now,0,pair);
+    // The on-screen size comes from one projection in physical pixels.
+    // The native plane is only a carrier, not a second sizing policy.
+    auto reach=PreviewCursor::reach(m,scale);
+    bool transfer=holdPair||(attempt&&front.compose(lease,frame,pos.x-region.x,pos.y-region.y,role,now,0,pair,reach));
+    // Prepare the layer for every exit path before changing the last
+    // native pet to a dot, I-beam or busy icon. Ordering the normal
+    // path alone still leaves a visible hole on a driver rejection.
+    Region dot=Region::contact(m.tip,scale);
+    // If an oversized frame is refused, the centered native pin stays
+    // visible. Remove the attempted contact even on this first frame.
+    Surface& output=attempt&&!transfer?frames->draw(m,region,scale,true):frame;
+    auto presentFrame=[&]{
+     if(software&&split)
+      present(pinLayer,pinShown,frames->contact(m,dot,scale),dot,
+              pinShown&&pinOrder.covered(pinLayer,m,scale,layer,true));
+     else hidePin();
+     if(!transfer||!transferred||!shown)
+      present(layer,shown,output,region,!transfer&&raise,transfer);
+    };
+    // Only a carrier exit needs this order. With a standalone contact,
+    // prepare its new glyph before presenting the matching body frame.
+    bool retiring=!transfer&&(transferred||attempt);
+    if(retiring)presentFrame();
+    if(attempt&&!transfer){leavePreview();contact.reset();}
     // Windows owns the entire visible contact. Never put a moving
     // software I-beam or ring behind a static native dot. Only morph
     // when the filtered intent actually changes. An ordinary mouse move
     // or a single noisy text sample costs no system writes.
     bool morph=!transfer&&role>=0&&lease.inUse()&&(m.letter.u>0||m.waiting.visible());
     bool glyph=false;
-    Region dot=Region::contact(m.tip,scale);
     if(morph){
      bool stable=m.letter.u==1&&!m.waiting.visible()&&!m.letter.changing();
      if(stable&&contact.active==role&&now<contact.verifyAt&&contact.settled)glyph=true;
@@ -699,17 +780,9 @@ class Desktop {
      }
     }else contact.reset();
     if(!kept&&!lease.inUse()){kept=true;m.cfg.keep=true;report(true,true,4);}
-    // If an oversized frame is refused, the centered native pin stays
-    // visible. Remove the attempted contact even on this first frame.
-    Surface& output=attempt&&!transfer?frames->draw(m,region,scale,true):frame;
-    if(software&&split)
-     present(pinLayer,pinShown,frames->contact(m,dot,scale),dot,
-             pinShown&&pinOrder.covered(pinLayer,m,scale,layer,true));
-    else hidePin();
-    // Put back the ordinary HWND before retiring a combined cursor.
-    if(!transfer||!transferred||!shown)
-     present(layer,shown,output,region,!transfer&&raise,transfer);
+    if(!retiring)presentFrame();
     if(!transfer&&!glyph)leavePreview();
+    lease.maintainPin(!hidden&&!transfer&&!glyph&&!cursor.unreadable?role:-1,shape,now);
     transferred=transfer;
    }catch(...){
     stop();frames.reset();want=false;report(false,false,3);continue;

@@ -24,7 +24,7 @@ PLATFORMS = ('Windows', 'macOS')
 BINARIES = tuple(f'PokeTrail-{VERSION}-{kind}.zip' for kind in PLATFORMS)
 # Kept releases use their original binaries. A retired bookmark falls back to the current release.
 PAST_VERSIONS = ('2.0', '2.0.1', '2.1.0', '2.1.1', '2.2.0', '2.2.1',
-                 '2.3.0', '2.3.1', '2.3.2', '2.3.3', '2.3.4', '2.3.5')
+                 '2.3.0', '2.3.1', '2.3.2', '2.3.3', '2.3.4', '2.3.5', '2.3.6')
 HISTORY = ('2.3.5', '2.2.1', '2.1.1')
 ARCHIVES = tuple(f'PokeTrail-{v}-{kind}.zip' for v in HISTORY for kind in PLATFORMS)
 # Include the six resources and the macOS thumbnails, never the entire checkout.
@@ -77,7 +77,7 @@ def make_source(output, tracked):
                 'engine/dizzy.hpp', 'engine/wait.hpp', 'engine/busycheck.hpp', 'mac/pinfilter.h', 'mac/main.mm', 'mac/build-mac.sh',
                 'mac/bundle.py', 'mac/build-cross.ps1', 'mac/validate.py'}
     required.update({'engine/manifest.hpp', 'engine/publisher.hpp', 'engine/install.hpp', 'mac/update.h'})
-    required.update({'engine/breath.hpp', 'engine/continuity.hpp', 'engine/layercheck.hpp', 'engine/menucheck.hpp'})
+    required.update({'engine/breath.hpp', 'engine/continuity.hpp', 'engine/layercheck.hpp', 'engine/menucheck.hpp', 'engine/taskbarcheck.hpp'})
     required.update(f'assets/{n:03d}.pet' for n in (1, 4, 7, 25, 129, 151))
     required.update(f'portable/models/{i}.ptm' for i in range(6))
     required.update(f'checks/posters/mini{i}.png' for i in range(6))

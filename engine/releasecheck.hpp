@@ -224,12 +224,12 @@ inline void transientQA(){
 }
 inline void versionQA(){
  using namespace releases;
- require(parse("2.3.6\n",6)==current&&parse("2.3.5",5)<current&&parse("2.3.4",5)<current&&parse("2.3.3",5)<current&&parse("2.3.2",5)<current&&parse("2.3.1",5)<current&&parse("2.3.0",5)<current&&parse("2.2.1",5)<current&&parse("2.3.7\r\n",7)>current&&parse("2.2.0",5)<current&&parse("2.1.1",5)<current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
- for(auto s:{"","<html>","v2.2.1","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.3.7 https://example.invalid"})
+ require(parse("2.3.7\n",6)==current&&parse("2.3.6",5)<current&&parse("2.3.5",5)<current&&parse("2.3.4",5)<current&&parse("2.3.3",5)<current&&parse("2.3.2",5)<current&&parse("2.3.1",5)<current&&parse("2.3.0",5)<current&&parse("2.2.1",5)<current&&parse("2.3.8\r\n",7)>current&&parse("2.2.0",5)<current&&parse("2.1.1",5)<current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
+ for(auto s:{"","<html>","v2.2.1","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.3.8 https://example.invalid"})
   require(!parse(s,strlen(s)),"invalid version accepted");
  Studio u;int clicked=0;u.onUpdate=[&](){clicked++;};
  for(bool dark:{false,true}){
-  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.3.7",5)):L"";
+  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.3.8",5)):L"";
   u.tick(.02f);V point=middle(u.box(CheckUpdate));u.press(point,1,false);u.release(point,1);
   Paint g;Surface surf;surf.create(g,720,634);g.begin();u.render(g);check(g.end());
   snap(dark?L"../checks/update-ready.png":L"../checks/update-idle.png",surf);
@@ -240,14 +240,14 @@ inline void versionQA(){
  require(u.updateLabel(22.61)==L"检查并更新","latest confirmation did not reset");
  u.confirmLatest(22.3);require(u.latestVisible(23.),"repeat check did not restart confirmation");
  u.checking=true;require(u.updateLabel(23.)==L"检查中…","confirmation hid recheck");
- u.checking=false;u.newer=L"2.3.7";require(u.updateLabel(23.)==L"一键更新 2.3.7","confirmation hid newer release");
+ u.checking=false;u.newer=L"2.3.8";require(u.updateLabel(23.)==L"一键更新 2.3.8","confirmation hid newer release");
  u.newer.clear();
  for(bool dark:{false,true}){
   u.cfg.night=dark;u.confirmLatest(seconds()-.4);
   Paint frame;Surface sample;sample.create(frame,720,634);frame.begin();u.render(frame);check(frame.end());
   snap(dark?L"../checks/latest-dark.png":L"../checks/latest-light.png",sample);
  }
- u.checking=true;u.download=64;u.newer=L"2.3.7";
+ u.checking=true;u.download=64;u.newer=L"2.3.8";
  require(u.updateLabel()==L"下载中 64%","download label");
  Paint progress;Surface sample;sample.create(progress,720,634);progress.begin();u.render(progress);check(progress.end());
  snap(L"../checks/update-progress.png",sample);

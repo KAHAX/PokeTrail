@@ -126,6 +126,20 @@ public:
   if(bitmap)DeleteObject(bitmap);
   if(dc)DeleteDC(dc);
  }
+ // Compare only two known public roles with their own backups. This
+ // works for monochrome Windows cursors too. No screen DC is sampled.
+ bool same(HCURSOR a,HCURSOR b)const{
+  if(!a||!b||!pixels||!prior)return false;
+  auto draw=[&](HCURSOR h){
+   std::fill_n(pixels,side*side,0x5295baul);
+   if(!DrawIconEx(dc,0,0,h,side,side,0,nullptr,DI_NORMAL))return false;
+   GdiFlush();return true;
+  };
+  if(!draw(a))return false;
+  DWORD first[side*side];
+  memcpy(first,pixels,sizeof first);
+  return draw(b)&&!memcmp(first,pixels,sizeof first);
+ }
  bool visible(HCURSOR h)const{
   if(!h||!prior||!pixels)return false;
   for(DWORD bg:{0ul,0xfffffful}){
@@ -281,9 +295,16 @@ class PointerLease {
  HCURSOR pins[cursorRoles]{};
  int side=0;
  unsigned published=0;
+ struct CheckPin {
+  bool installed=false,pending=false;
+  double next=0,limit=-1;
+ };
+ CheckPin watch[2];
+ int suspect=-1;
  void clearPins(){
   for(auto& p:pins){if(p)DestroyCursor(p);p=nullptr;}
   side=0;published=0;
+  watch[0]=watch[1]={};suspect=-1;
  }
  Handle done,helper;
  bool owns=false,restoreFailed=false;
@@ -303,6 +324,35 @@ class PointerLease {
  }
 public:
  bool onPreview()const{return owns&&published;}
+ // Windows can reload the scheme while the lease is active. Visibility
+ // alone is insufficient: the original arrow is visible, too. Repair
+ // only an exact return of a previously owned *public* shape, confirmed
+ // twice. Never write for an application's own pointer or fight a new theme.
+ void maintainPin(int role,HCURSOR shown,double now){
+  bool eligible=owns&&!published&&role>=0&&role<2&&shown&&
+                watch[role].installed&&shown==systemShape(role);
+  if(suspect>=0&&(!eligible||role!=suspect)){
+   watch[suspect].pending=false;suspect=-1;
+  }
+  if(!eligible)return;
+  auto& p=watch[role];
+  if(now<p.next||now<p.limit)return;
+  p.next=now+.125;
+  CursorPixels pixels;
+  if(pixels.same(shown,pins[role])||!pixels.same(shown,saved.slot(role))){
+   p.pending=false;suspect=-1;return;
+  }
+  if(!p.pending){suspect=role;p.pending=true;p.next=now+.016;return;}
+  p.pending=false;suspect=-1;
+  // At most one attempt for this reset. Stop repairing a role if the
+  // system refuses it or an external tool immediately replaces it.
+  if(p.limit>=0&&now-p.limit<4.){p.installed=false;return;}
+  p.limit=now+1.;
+  if(shown!=systemShape(role))return;
+  HCURSOR replacement=duplicateCursor(pins[role]);
+  p.installed=replacement&&SetSystemCursor(replacement,cursorRole(role))&&
+              pixels.same(systemShape(role),pins[role]);
+ }
  bool finishPreview(unsigned keep=0){
   if(!onPreview())return true;
   for(int i=0;i<cursorRoles;i++)if(((published&~keep)&(1u<<i))!=0){
@@ -312,23 +362,23 @@ public:
   }
   return true;
  }
- bool publishPreview(HCURSOR cursor,int role,bool pair=false){
-  if(!cursor)return false;
-  if(!owns||role<0||role>=cursorRoles){DestroyCursor(cursor);return false;}
-  // For a proven obstruction, a dialog may select HAND before the next
-  // present. Pre-stage the SAME pose on both roles, never a stale pet
-  // or a blank interval. Ordinary desktop/game motion needs neither.
-  pair=pair&&role<2;
-  HCURSOR mate=pair?duplicateCursor(cursor):nullptr;
-  if(pair&&!mate){DestroyCursor(cursor);return false;}
+ // During a shell handover the current role can be a third shape
+ // (e.g. an app-start cursor). Keep both base shapes ready in that case.
+ // Each copy is independent: SetSystemCursor takes ownership on submission.
+ bool publishPreview(HCURSOR current,int role,bool pair=false,HCURSOR mate=nullptr,HCURSOR extra=nullptr){
+  bool triple=pair&&role>=2;
+  auto drop=[](HCURSOR h){if(h)DestroyCursor(h);};
+  if(!owns||!current||role<0||role>=cursorRoles||pair!=(mate!=nullptr)||triple!=(extra!=nullptr)){
+   drop(current);drop(mate);drop(extra);return false;
+  }
   auto publish=[&](HCURSOR h,int slot){
-   // SetSystemCursor takes ownership. Recovery copies stay private.
    if(!SetSystemCursor(h,cursorRole(slot)))return false;
    published|=1u<<slot;return true;
   };
-  if(!publish(cursor,role)){if(mate)DestroyCursor(mate);return false;}
-  if(mate&&!publish(mate,role^1))return false;
-  return finishPreview(pair?3u:1u<<role);
+  if(!publish(current,role)){drop(mate);drop(extra);return false;}
+  if(mate&&!publish(mate,triple?0:(role^1))){drop(extra);return false;}
+  if(extra&&!publish(extra,1))return false;
+  return finishPreview((1u<<role)|(pair?3u:0u));
  }
  int pinSize()const{return side;}
  bool sizedFor(float dpi)const{return side==Stencil::side(dpi);}
@@ -354,6 +404,9 @@ public:
     HCURSOR h=duplicateCursor(pins[i]);
     if(!h||!SetSystemCursor(h,cursorRole(i))){release();return false;}
    }
+   CursorPixels pixels;
+   for(int i=0;i<2;i++)
+    watch[i].installed=pixels.same(systemShape(i),pins[i])&&!pixels.same(pins[i],saved.slot(i));
   }catch(...){release();return false;}
   return true;
  }

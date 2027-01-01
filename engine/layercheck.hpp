@@ -5,25 +5,26 @@ namespace planecheck {
 // Read back Windows' actual cursor bitmap, never the 3D scene's bounds.
 // Measurements use unscaled physical pixels around the true hotspot.
 struct Extent {
- int side=0,hot=0,innerPixels=0,body=0,span=0;
+ int side=0,rows=0,hot=0,innerPixels=0,body=0,span=0;
+ POINT origin{};
  C center=0;
  bool read(HCURSOR h){
   *this={};
   ICONINFO info{};if(!h||!GetIconInfo(h,&info))return false;
   BITMAP b{};bool ok=info.hbmColor&&GetObjectW(info.hbmColor,sizeof(b),&b)&&
-           b.bmWidth==b.bmHeight&&b.bmWidth>0&&b.bmWidth<=1024&&
+           b.bmWidth>0&&b.bmHeight>0&&b.bmWidth<=PreviewBitmap::maxEdge&&b.bmHeight<=PreviewBitmap::maxEdge&&
            info.xHotspot<DWORD(b.bmWidth)&&info.yHotspot<DWORD(b.bmHeight);
   if(ok){
-   side=b.bmWidth;
+   side=b.bmWidth;rows=b.bmHeight;
    int x=int(info.xHotspot),y=int(info.yHotspot);
-   hot=max(abs(x-side/2),abs(y-side/2));
+   origin={x,y};hot=max(abs(x-side/2),abs(y-rows/2));
    BITMAPINFO fmt{};auto& hdr=fmt.bmiHeader;
-   hdr.biSize=sizeof(hdr);hdr.biWidth=side;hdr.biHeight=-side;hdr.biBitCount=32;hdr.biPlanes=1;
-   vector<C> p(side*side);auto dc=CreateCompatibleDC(nullptr);
-   ok=GetDIBits(dc,info.hbmColor,0,side,p.data(),&fmt,DIB_RGB_COLORS)==side;
+   hdr.biSize=sizeof(hdr);hdr.biWidth=side;hdr.biHeight=-rows;hdr.biBitCount=32;hdr.biPlanes=1;
+   vector<C> p(side*rows);auto dc=CreateCompatibleDC(nullptr);
+   ok=GetDIBits(dc,info.hbmColor,0,rows,p.data(),&fmt,DIB_RGB_COLORS)==rows;
    DeleteDC(dc);
    center=p[y*side+x];
-   for(int j=0;j<side;j++)for(int i=0;i<side;i++){
+   for(int j=0;j<rows;j++)for(int i=0;i<side;i++){
     int alpha=p[j*side+i]>>24,d=max(abs(i-x),abs(j-y));
     // Automatic reading opacity is 32%. Check that even this dimmed
     // silhouette survives, separately from the fully opaque contact.

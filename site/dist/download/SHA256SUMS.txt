@@ -1,2 +1,2 @@
-5723cd642bae5837751b6e26323e0bf5357dfc8a024084a28dfed652cbc161bf  PokeTrail-2.3.6-Windows.zip
-31fa078c3490febd4ebc801f754723e343e7e4ea2759e03347ca08377fda0691  PokeTrail-2.3.6-macOS.zip
+a65d342df92c97ee92f774ca2bce1ad6732360cf327d83584a66a9b56d31cdc3  PokeTrail-2.3.7-Windows.zip
+466d8d0b5180f9001f69a5eee971eeba230af551a6f452d4a24eb9708fa1daae  PokeTrail-2.3.7-macOS.zip

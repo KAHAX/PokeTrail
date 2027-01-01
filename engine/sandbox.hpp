@@ -111,6 +111,7 @@ struct TrialScheme {
  HCURSOR slots[savedRoles]{};
  int blankOnReload=0,writes=0,refused=0,delayRole=-1,failuresLeft=0;
  bool rejectReload=false,shrinkOnce=false;
+ void (*beforeWrite)(int)=nullptr;
  static HCURSOR blank(){
   BYTE mask[128],ink[128]{};memset(mask,0xff,sizeof(mask));
   return CreateCursor(GetModuleHandleW(nullptr),0,0,32,32,mask,ink);
@@ -170,6 +171,7 @@ inline BOOL apply(HCURSOR h,DWORD id){
    auto scaled=static_cast<HCURSOR>(CopyImage(h,IMAGE_CURSOR,32,32,0));
    DestroyCursor(h);h=scaled;require(h!=nullptr,"simulate scaled driver");
   }
+  if(trial->beforeWrite)trial->beforeWrite(i);
   trial->replace(i,h);return TRUE;
  }
  for(int i=0;i<5;i++)if(id==roles[i]){

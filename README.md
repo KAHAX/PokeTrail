@@ -6,6 +6,10 @@
 
 网站页脚的「源码」会在新标签页打开本仓库。点击上方「下载桌面端源码 ZIP」或选择 **Code → Download ZIP**，即可获取 Windows 和 macOS 源码、模型、缩略图、构建脚本和说明。要开发网页，请用 Git 克隆完整仓库。此项目是非官方同人作品，请仅在获得相关素材使用许可的范围内使用。
 
+**2.3.7** 修复了 Windows 任务栏缩略图之间移动时，伙伴闪烁、短暂消失或突然变小的问题。快速划过卡片边缘时，伙伴的脚步更连贯。仍保留原有六只伙伴。Mac 测试版同步版本号。
+
+使用 2.3.0 及以上版本时，在面板里点一次「检查并更新」或「一键更新」，程序会下载、校验、替换并自动重启，保留当前设置。2.2.1 及更早版本需要先从官网手动升级一次。
+
 **2.3.6** 改善了 Windows 全屏菜单中跨按钮时伙伴短暂消失或跳位的问题。普通菜单切换系统光标时，伙伴继续在原窗口播放动作。鼠标临时跳到画面中心时，程序会再核对一次位置。应用明确隐藏并锁定鼠标时，伙伴会收起。独占全屏、自绘光标或受保护界面仍可能限制显示。
 
 六只伙伴都更新了按住、拖动和松手时的动作。长按不会先触发单击，拉大间距后伙伴会先靠近再抓住，松手后回到停靠位置。小火龙会弯身抓取、右击喷火，待机时偶尔会朝圆点喷火。鲤鱼王右击时会跳得更高。转晕后移开鼠标，伙伴会等一会儿再追上来。
@@ -124,9 +128,11 @@ python web/offline.py dist out
 - Windows 在同目录准备替换文件和备份，完成交接后正常退出、还原系统指针。新版初始化失败时尝试换回备份。Mac 先验证压缩包、应用标识、版本及签名，再在同一文件系统交换整个应用包。不能写入时不会请求管理员权限。遇到系统阻止启动时请保留安全设置并查看安装指南。
 - `source\update_check.cmd` 用测试副本检查替换、恢复、取消、文件校验及启用状态，不会操作真实桌面指针。完整仓库中应先生成当前发行包与签名，脚本还会检查两个包的摘要和签名清单每个字节的篡改与截断。
 
-### 2.3.6 回归检查
+### 2.3.7 回归检查
 
-新增的 `menu` 测试在隐藏的模拟窗口中切换箭头、手形和应用自绘光标，检查两次绘制之间是否出现空档，并回放临时回中、掉帧、锁定与恢复。`planes` 检查系统缩放、光标图像和遮挡切换。`continuity` 检查按键识别、拖动、收步、喷火和转晕恢复。模拟测试不能代替具体游戏或显卡上的实测。
+用 `cards` 检查滑过相邻预览卡片、窄缝和圆角时的显示连续性。`interframe` 在 30 至 240 Hz 下比较系统光标移动和伙伴下一帧步伐之间的偏差。`taskbar` 和 `hoverdpi` 分别验证预览进出时的交接、箭头与手形切换，以及不同缩放下光标的尺寸和点击位置。
+
+`menu` 测试在隐藏的模拟窗口中切换箭头、手形和应用自绘光标，检查两次绘制之间是否出现空档，并回放临时回中、掉帧、锁定与恢复。`planes` 检查系统缩放、光标图像和遮挡切换。`continuity` 检查按键识别、拖动、收步、喷火和转晕恢复。模拟测试不能代替具体游戏或显卡上的实测。
 
 在 Windows 项目根目录运行以下命令。parking 检查不同尺寸、刷新率和多屏边界下六只伙伴的停靠位置。updates 检查按钮反馈、提示超时及版本比较。release 覆盖 3、4、5 圈随机阈值、停顿和反向、旋转与倒地的衔接、伙伴间距、全屏编辑中临时隐藏指针、切换窗口与锁定鼠标、Mac 光标采样和版本比较。waiting 验证等待圆环的形变、空心中心、伙伴的张望、两种加载光标的切换与回退。morph 逐帧比较指针区域以外的像素。thumbnail 使用整屏预览窗口和托盘面板检查命中判断，覆盖圆角、卡片间隙、仅轮廓重叠等 18 个位置。在 60、75、90、120、143、144、165、180、240 Hz 下模拟时间波动和 42 毫秒的慢帧，分别用 100%、125%、150%、175%、200% 缩放逐像素比对六只伙伴、圆点及点击位置。另检查预览退出、系统拒绝切换和暂停时的恢复。explorer 检查应用控件、模拟资源管理器列表和分隔线、间距拖动、任务栏边界、坐标缺失与快速扫过文字。flicker 覆盖托盘录屏切换、提示框重复进出、旧偏好迁移、自动透明开关、打盹、文字切换、托盘弹窗与图标切换。resize 检查实际绘制的颜色与过渡，recovery 验证十种系统光标的恢复，测试使用私有光标。正式站发布后再运行 feed 核对线上版本号。
 
@@ -134,6 +140,10 @@ python web/offline.py dist out
 .\engine\build.cmd test
 Push-Location engine
 ..\bin\test.exe release
+..\bin\test.exe cards
+..\bin\test.exe interframe
+..\bin\test.exe taskbar
+..\bin\test.exe hoverdpi
 ..\bin\test.exe menu
 ..\bin\test.exe planes
 ..\bin\test.exe continuity
@@ -233,8 +243,8 @@ foreach ($test in 'recovery','shell','sides','sparks','latch','boundary','held',
 .\check_login.cmd
 ..\source\switch_check.cmd
 ..\source\startup_check.cmd (Resolve-Path -LiteralPath ..\release\PokeTrail.exe).Path
-python encode.py ..\checks\PokeTrail-2.3.6.mp4 feature
-python encode.py ..\checks\PokeTrail-2.3.6.gif focus
+python encode.py ..\checks\PokeTrail-2.3.7.mp4 feature
+python encode.py ..\checks\PokeTrail-2.3.7.gif focus
 python encode.py ..\checks\PokeTrail-tumble.gif tumble
 python encode.py ..\checks\PokeTrail.gif
 python encode.py ..\checks\PokeTrail.mp4

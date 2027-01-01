@@ -8,8 +8,8 @@ exe=out/'MacOS/PokeTrail'
 for p in (res,exe.parent): p.mkdir(parents=True,exist_ok=True)
 plist=dict(CFBundleExecutable='PokeTrail',CFBundleIdentifier='space.poketrail.cursor',
            CFBundleName='PokéTrail',CFBundleDisplayName='PokéTrail',CFBundleIconFile='Trail.icns',
-           CFBundleInfoDictionaryVersion='6.0',CFBundlePackageType='APPL',CFBundleShortVersionString='2.3.6',
-           CFBundleVersion='236',CFBundleDevelopmentRegion='zh-Hans',CFBundleLocalizations=['zh-Hans'],
+           CFBundleInfoDictionaryVersion='6.0',CFBundlePackageType='APPL',CFBundleShortVersionString='2.3.7',
+           CFBundleVersion='237',CFBundleDevelopmentRegion='zh-Hans',CFBundleLocalizations=['zh-Hans'],
            LSMinimumSystemVersion='13.0',NSHighResolutionCapable=True,NSPrincipalClass='NSApplication',
            LSUIElement=True,NSSupportsAutomaticGraphicsSwitching=True,LSMultipleInstancesProhibited=True)
 (out/'Info.plist').write_bytes(plistlib.dumps(plist))
