@@ -32,10 +32,9 @@ template<class Backend> struct PointerVisibility {
     return;
    }
    if(!checkAgain){checkAgain=true;return;}
-   if(t<retryAt)return;
-   if(!release()){hidden=false;retryAt=t+.1;return;}
   }
   if(t<retryAt)return;
+  if(!release()){hidden=false;retryAt=t+.1;return;}
   if(!background&&!active){hidden=false;return;}
   owned=backend.hide();
   checkAgain=false;
