@@ -30,23 +30,21 @@ template<class Backend> struct PointerVisibility {
   if(!started){background=backend.enableBackground();started=true;}
   if(active&&!wasActive){misses=0;retryAt=0;}
   wasActive=active;
+  if(dockClick)checkAgain=true;
   if(owned){
    // Keep observing during backoff so a delayed hide never leaves a gap.
    if(!backend.visible()){
     hidden=true;checkAgain=false;misses=0;retryAt=0;
     return;
    }
-   if(!dockClick&&!checkAgain){checkAgain=true;return;}
-   if(t<retryAt)return;
-   if(!release()){hidden=false;retryAt=t+.1;return;}
+   if(!checkAgain){checkAgain=true;return;}
   }
   if(t<retryAt)return;
+  if(!release()){hidden=false;retryAt=t+.1;return;}
   if(!background&&!active){hidden=false;return;}
   owned=backend.hide();
   checkAgain=false;
   hidden=owned&&(misses==0||!backend.visible());
-  // Rate-limit only the requests, not visibility checks. Some system
-  // surfaces force the cursor to stay visible even after a successful call.
   retryAt=t+(dockClick?.005:.055)*(1u<<misses);
   if(misses<4)++misses;
  }

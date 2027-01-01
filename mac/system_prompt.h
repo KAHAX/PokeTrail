@@ -2,15 +2,12 @@
 #import "platform.h"
 
 namespace pt {
-inline bool promptHost(NSString* bundle){
- static NSArray* ids=@[@"com.apple.tcc.AuthorizationPromptService",@"com.apple.SecurityAgent",
+inline bool systemFront(NSString* bundle){
+ static NSArray* ids=@[@"com.apple.screencaptureui",@"com.apple.loginwindow",
+  @"com.apple.tcc.AuthorizationPromptService",@"com.apple.SecurityAgent",
   @"com.apple.LocalAuthentication.UIAgent",@"com.apple.LocalAuthenticationRemoteService",
   @"com.apple.accessibility.universalAccessAuthWarn",@"com.apple.NetAuthAgent",@"com.apple.EscrowSecurityAlert"];
  return bundle&&[ids containsObject:bundle];
-}
-inline bool systemFront(NSString* bundle){
- return [bundle isEqualToString:@"com.apple.screencaptureui"]||
-        [bundle isEqualToString:@"com.apple.loginwindow"]||promptHost(bundle);
 }
 inline bool visiblePrompt(NSArray* windows){
  static NSArray* hosts=@[@"AuthorizationPromptService",@"SecurityAgent",@"coreautha",
@@ -37,7 +34,7 @@ struct SystemPrompt {
    nextScan=t+.12;
    NSArray* windows=(__bridge_transfer NSArray*)CGWindowListCopyWindowInfo(
       kCGWindowListOptionOnScreenOnly|kCGWindowListExcludeDesktopElements,0);
-   if(windows)panel=visiblePrompt(windows);
+   panel=visiblePrompt(windows);
   }
   return panel;
  }
