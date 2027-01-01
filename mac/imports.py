@@ -24,7 +24,7 @@ objc_exception_throw objc_begin_catch objc_end_catch objc_exception_rethrow __ob
 dylib('z','/usr/lib/libz.1.dylib',functions='uncompress')
 framework('AppKit','C',classes="""NSApplication NSPanel NSWindow NSColor NSView NSImage NSCursor NSGraphicsContext
 NSStatusBar NSMenu NSMenuItem NSScreen NSEvent NSButton NSFont NSAlert NSWorkspace NSTextField NSSlider NSRunningApplication""",
- globals="""NSWorkspaceWillSleepNotification NSWorkspaceDidWakeNotification NSWorkspaceSessionDidResignActiveNotification
+ globals="""NSWorkspaceDidActivateApplicationNotification NSWorkspaceWillSleepNotification NSWorkspaceDidWakeNotification NSWorkspaceSessionDidResignActiveNotification
  NSWorkspaceSessionDidBecomeActiveNotification NSWorkspaceScreensDidSleepNotification NSWorkspaceScreensDidWakeNotification""")
 framework('Foundation','C',classes="""NSAutoreleasePool NSString NSRunLoop NSNotificationCenter NSProcessInfo NSBundle
  NSArray NSData NSUserDefaults NSDictionary NSNumber NSTimer NSURL NSDate NSFileManager NSTask
@@ -40,7 +40,7 @@ CGContextAddLineToPoint CGContextClosePath CGContextFillPath CGContextStrokePath
 CGBitmapContextCreate CGContextRelease
 CGContextSetInterpolationQuality CGContextFillRect CGDataProviderCreateWithData CGDataProviderRelease
 CGColorSpaceCreateDeviceRGB CGColorSpaceCreateWithName CGColorSpaceRelease CGImageCreate CGImageRelease
-CGDisplayHideCursor CGDisplayShowCursor CGMainDisplayID CGWindowLevelForKey CGCursorIsVisible
+CGWindowListCopyWindowInfo CGDisplayHideCursor CGDisplayShowCursor CGMainDisplayID CGWindowLevelForKey CGCursorIsVisible
 CGImageGetWidth CGImageGetHeight CGImageGetDataProvider CGDataProviderCopyData
-""",globals='kCGColorSpaceSRGB')
+""",globals='kCGColorSpaceSRGB kCGWindowOwnerName kCGWindowAlpha kCGWindowBounds')
 framework('ServiceManagement','A',classes='SMAppService')

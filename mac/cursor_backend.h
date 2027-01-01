@@ -7,7 +7,9 @@ struct CursorBackend {
  using Connection=int(*)();
  using Read=int(*)(int,int,CFStringRef,const void**);
  using Write=int(*)(int,int,CFStringRef,const void*);
+ using DockOverride=void(*)(int,bool);
  Write write=nullptr;
+ DockOverride setDock=nullptr;
  int connection=0;
  const void* original=nullptr;
  static CFStringRef key(){return (__bridge CFStringRef)@"SetsCursorInBackground";}
@@ -21,12 +23,19 @@ struct CursorBackend {
   if(!current||!read||!write)return false;
   connection=current();
   if(!connection||read(connection,connection,key(),&original)!=0)return false;
-  if(write(connection,connection,key(),kCFBooleanTrue)==0)return true;
+  if(write(connection,connection,key(),kCFBooleanTrue)==0){
+   // This policy belongs to our connection, for the entire hide session.
+   setDock=(DockOverride)dlsym(RTLD_DEFAULT,"CGSSetDockCursorOverride");
+   if(!setDock)setDock=(DockOverride)dlsym(RTLD_DEFAULT,"SLSSetDockCursorOverride");
+   if(setDock)setDock(connection,true);
+   return true;
+  }
   if(original)CFRelease(original);
   original=nullptr;
   return false;
  }
  void restoreBackground(){
+  if(setDock){setDock(connection,false);setDock=nullptr;}
   write(connection,connection,key(),original?original:kCFBooleanFalse);
   if(original)CFRelease(original);
   original=nullptr;

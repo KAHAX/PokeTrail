@@ -14,7 +14,12 @@ template<class Backend> struct PointerVisibility {
   owned=false;
   return true;
  }
- void update(double t,bool wanted,bool active){
+ void shutdown(){
+  for(int i=0;i<2&&owned;i++)release();
+  if(background)backend.restoreBackground();
+  background=false;
+ }
+ void update(double t,bool wanted,bool active,bool dockClick=false){
   if(!wanted){
    if(!release())return;
    if(background)backend.restoreBackground();
@@ -31,7 +36,7 @@ template<class Backend> struct PointerVisibility {
     hidden=true;checkAgain=false;misses=0;retryAt=0;
     return;
    }
-   if(!checkAgain){checkAgain=true;return;}
+   if(!dockClick&&!checkAgain){checkAgain=true;return;}
    if(t<retryAt)return;
    if(!release()){hidden=false;retryAt=t+.1;return;}
   }
@@ -42,7 +47,7 @@ template<class Backend> struct PointerVisibility {
   hidden=owned&&(misses==0||!backend.visible());
   // Rate-limit only the requests, not visibility checks. Some system
   // surfaces force the cursor to stay visible even after a successful call.
-  retryAt=t+.055*(1u<<misses);
+  retryAt=t+(dockClick?.005:.055)*(1u<<misses);
   if(misses<4)++misses;
  }
 };
