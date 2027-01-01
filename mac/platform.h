@@ -44,7 +44,7 @@ const NSInteger NSBezelStyleRegularSquare=2,NSButtonTypePushOnPushOff=1,NSImageA
 const NSInteger SMAppServiceStatusEnabled=1,SMAppServiceStatusRequiresApproval=2;
 const NSInteger NSControlStateValueOn=1,NSControlStateValueOff=0;
 const double NSFontWeightSemibold=.3,NSFontWeightBold=.4;
-const int kCGPopUpMenuWindowLevelKey=11,kCGCursorWindowLevelKey=19;
+const int kCGOverlayWindowLevelKey=15,kCGCursorWindowLevelKey=19;
 typedef unsigned long NSEventMask;
 extern "C" {
 int uncompress(unsigned char*,unsigned long*,const unsigned char*,unsigned long);

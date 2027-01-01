@@ -424,7 +424,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  // Only this non-interactive overlay is excluded, never the settings UI.
  [tile setSharingType:NSWindowSharingNone];
  [tile setBackgroundColor:[NSColor clearColor]];[tile setIgnoresMouseEvents:YES];[tile setHidesOnDeactivate:NO];[tile setCanHide:NO];
- [tile setLevel:CGWindowLevelForKey(kCGPopUpMenuWindowLevelKey)+1+offset];
+ [tile setLevel:CGWindowLevelForKey(kCGOverlayWindowLevelKey)+1+offset];
  [tile setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorStationary|
      NSWindowCollectionBehaviorIgnoresCycle|NSWindowCollectionBehaviorFullScreenAuxiliary];
  return tile;
