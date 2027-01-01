@@ -139,6 +139,7 @@ __attribute__((objc_root_class))
 @end
 typedef const void *CFDataRef,*CFDictionaryRef,*SecKeyRef,*CFStringRef;
 extern "C" {
+extern const void *const kCFBooleanTrue,*const kCFBooleanFalse;
 extern CFStringRef const kSecAttrKeyType,kSecAttrKeyTypeRSA,kSecAttrKeyClass,kSecAttrKeyClassPublic;
 extern CFStringRef const kSecKeyAlgorithmRSASignatureMessagePSSSHA256;
 SecKeyRef SecKeyCreateWithData(CFDataRef,CFDictionaryRef,void*);

@@ -1,4 +1,6 @@
 #import "draw.h"
+#include "pointer_visibility.h"
+#include "cursor_backend.h"
 #include "pinfilter.h"
 #import "update.h"
 using namespace trail;
@@ -167,7 +169,8 @@ static bool loadingIcon(NSImage* icon,NSPoint spot){
  NSTimer* timer;
  id globalEvents,localEvents;
  Settings prefs;
- BOOL running,hidden,shown,closing,allowRecording,selectingCapture;
+ PointerVisibility<CursorBackend> cursor;
+ BOOL running,shown,closing,allowRecording,selectingCapture;
  int asleep,buttons,sampleValue,refresh;
  double lastTick,lastPose,lastPin,lastMove,lastButton,interval;
  float dpi;
@@ -418,7 +421,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [loginItem setState:autoOn?NSControlStateValueOn:NSControlStateValueOff];
  NSString* label=running?@"暂停桌面指针":@"启用桌面指针";
  [use setTitle:label];[enableItem setTitle:label];
- NSString* note=!running?@"点击启用后，伙伴会跟随鼠标。":prefs.keep?@"正在跟随系统指针":!hidden?@"系统保留了原指针，伙伴继续跟随。":@"桌面已启用。关闭窗口后可从菜单栏管理。";
+ NSString* note=!running?@"点击启用后，伙伴会跟随鼠标。":prefs.keep?@"正在跟随系统指针":!cursor.hidden?@"系统保留了原指针，伙伴继续跟随。":@"桌面已启用。关闭窗口后可从菜单栏管理。";
  if([service status]==SMAppServiceStatusRequiresApproval)note=@"请前往系统设置，允许 PokéTrail 在登录时打开。";
  [detail setStringValue:note];portraitView->speciesID=i;
 }
@@ -476,12 +479,11 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [self save];[self refill];
 }
 -(void)quit:(id)sender{[[NSApplication sharedApplication]terminate:nil];}
--(void)releasePointer{
- if(hidden){CGDisplayShowCursor(CGMainDisplayID());hidden=NO;}
-}
 -(void)updatePointer{
- if(!running||prefs.keep||asleep||!shown){[self releasePointer];return;}
- if(!hidden)hidden=(CGDisplayHideCursor(CGMainDisplayID())==0);
+ bool wanted=running&&!prefs.keep&&!asleep&&shown&&!closing&&!selectingCapture;
+ bool prior=cursor.hidden;
+ cursor.update(now(),wanted,[[NSApplication sharedApplication]isActive]);
+ if(prior!=cursor.hidden)[self refill];
 }
 -(void)applicationDidBecomeActive:(NSNotification*)n{
  if(!overlay)return;[self updatePointer];[self refill];
@@ -502,6 +504,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   if(abs(step)<.01)return;
   kind=6;amount=clamp(float(step/([event hasPreciseScrollingDeltas]?34.:1.)),-4.f,4.f);break;
  }
+ default:return;
  }
  if(kind<0)return;lastMove=now();
  V p=pointer();
@@ -525,7 +528,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [self schedule:60];[self tick:nil];[self refill];
 }
 -(void)hideLayer{
- [self releasePointer];[layer orderOut:nil];shown=NO;lastTick=0;
+ shown=NO;[self updatePointer];[layer orderOut:nil];lastTick=0;
 }
 -(void)end{
  running=NO;
@@ -551,6 +554,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 -(void)tick:(NSTimer*)sender{
  @autoreleasepool {
   if(closing)return;
+  if(!shown&&cursor.owned)[self updatePointer];
   if(asleep){[self schedule:2];return;}
   double t=now();
   bool visible=[panel isVisible]&&![panel isMiniaturized];
@@ -591,10 +595,10 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   if(pinFilter.pending()||t-lastPin>(t-lastMove<.15?.025:sampleValue==8?.047:.095)){
    sampleValue=pinFilter.accept([sampler sample],t,t-lastMove<.15);
    lastPin=t;
-   if(hidden&&CGCursorIsVisible()){[self releasePointer];[self refill];}
   }
+  if(shown)[self updatePointer];
   int pin=sampleValue;
-  int options=(prefs.outline?1:0)|(prefs.effects?2:0)|(prefs.autoFade?4:0)|((prefs.keep||!hidden)?8:0)|(pin==7?16:0);
+  int options=(prefs.outline?1:0)|(prefs.effects?2:0)|(prefs.autoFade?4:0)|((prefs.keep||!cursor.hidden)?8:0)|(pin==7?16:0);
   world.pet.cfg.theme=prefs.theme;world.pet.cfg.distance=prefs.distance;
   world.frame(p,dt,monitor,options,pin==7?0:pin,float(prefs.size),float(prefs.power),dpi);
   int span=int(ceil(max(float(prefs.size),world.pet.currentSize)*5.8f/2))*2+124;
