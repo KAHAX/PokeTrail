@@ -341,7 +341,10 @@ inline void explorerQA(){
  };
  for(int i:{Minimize,Close,ThemeMode,CheckUpdate,ShowDizzy,Apply,ToggleOutline,ToggleEffects,
             ToggleKeep,ToggleLogin,ToggleAutoFade})panel(middle(u.box(i)),1);
- for(int i=First;i<=Last;i++)panel(middle(u.box(i)),1);
+ for(int op:{PrevPage,NextPage})panel(middle(u.box(op)),1);
+ for(int i=First;i<=Last;i++){
+  u.pages.reset(i-First);panel(middle(u.box(i)),1);
+ }
  for(int i:{DistanceBar,StrengthBar,SizeBar})panel(middle(u.box(i)),3);
  panel({93,30},0);panel(middle(u.box(Stage)),0);panel(middle(u.sample),2);
  panel({u.sample.left,middle(u.sample).y},3);panel({middle(u.sample).x,u.sample.top},4);
