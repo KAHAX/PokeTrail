@@ -31,7 +31,7 @@ framework('Foundation','C',classes="""NSAutoreleasePool NSString NSRunLoop NSNot
  NSURLRequest NSURLSession NSURLSessionConfiguration""", globals='NSRunLoopCommonModes NSDefaultRunLoopMode')
 framework('Security','A',functions='SecKeyCreateWithData SecKeyVerifySignature',
  globals='kSecAttrKeyType kSecAttrKeyTypeRSA kSecAttrKeyClass kSecAttrKeyClassPublic kSecKeyAlgorithmRSASignatureMessagePSSSHA256')
-framework('CoreFoundation','A',functions='CFRelease',globals='__CFConstantStringClassReference')
+framework('CoreFoundation','A',functions='CFRelease',globals='__CFConstantStringClassReference kCFBooleanTrue kCFBooleanFalse')
 framework('CoreGraphics','A',functions="""
 CGContextSaveGState CGContextRestoreGState CGContextTranslateCTM CGContextScaleCTM CGContextSetAlpha
 CGContextSetRGBFillColor CGContextSetRGBStrokeColor CGContextSetLineWidth CGContextSetLineCap CGContextSetLineJoin

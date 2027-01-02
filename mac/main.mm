@@ -1,4 +1,6 @@
 #import "draw.h"
+#include "pointer_visibility.h"
+#include "cursor_backend.h"
 #include "pinfilter.h"
 #import "update.h"
 using namespace trail;
@@ -61,7 +63,7 @@ using namespace pt;
  if(previewMode){
   dt=clamp(dt,.0001f,.06f);elapsed+=dt;
   float wrist=caught<0?elapsed:caught+.046f*(1-exp(-(elapsed-caught)/.046f));
-  V point=V{278,101}+dir(pi+tau*min(5.10f,wrist/.52f))*50;
+  V point=V{278,101}+dir(trail::pi+tau*min(5.10f,wrist/.52f))*50;
   example.frame(point,dt,example.pet.screen,7,0,68.f,56,float(d));
   if(caught<0&&example.pet.dizzy.active())caught=elapsed;
   render(ctx,example.canvas,0,0);
@@ -167,7 +169,8 @@ static bool loadingIcon(NSImage* icon,NSPoint spot){
  NSTimer* timer;
  id globalEvents,localEvents;
  Settings prefs;
- BOOL running,hidden,shown,closing,allowRecording,selectingCapture;
+ PointerVisibility<CursorBackend> cursor;
+ BOOL running,shown,closing,allowRecording,selectingCapture;
  int asleep,buttons,sampleValue,refresh;
  double lastTick,lastPose,lastPin,lastMove,lastButton,interval;
  float dpi;
@@ -411,15 +414,15 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [sizeText setStringValue:[NSString stringWithFormat:@"伙伴大小   %d pt",prefs.size]];
  [speedText setStringValue:[NSString stringWithFormat:@"跟随速度   %d%%",prefs.power]];
  [distanceText setStringValue:[NSString stringWithFormat:@"指针间距   +%d pt",prefs.distance]];
- auto service=[SMAppService mainAppService];
- bool autoOn=[service status]==SMAppServiceStatusEnabled;
+ auto loginStatus=[[SMAppService mainAppService]status];
+ bool autoOn=loginStatus==SMAppServiceStatusEnabled;
  bool values[]={prefs.outline,prefs.effects,prefs.autoFade,prefs.keep,autoOn};
  for(int j=0;j<5;j++)[checks[j]setState:values[j]?NSControlStateValueOn:NSControlStateValueOff];
  [loginItem setState:autoOn?NSControlStateValueOn:NSControlStateValueOff];
  NSString* label=running?@"暂停桌面指针":@"启用桌面指针";
  [use setTitle:label];[enableItem setTitle:label];
- NSString* note=!running?@"点击启用后，伙伴会跟随鼠标。":prefs.keep?@"正在跟随系统指针":!hidden?@"系统保留了原指针，伙伴继续跟随。":@"桌面已启用。关闭窗口后可从菜单栏管理。";
- if([service status]==SMAppServiceStatusRequiresApproval)note=@"请前往系统设置，允许 PokéTrail 在登录时打开。";
+ NSString* note=!running?@"点击启用后，伙伴会跟随鼠标。":prefs.keep?@"正在跟随系统指针":!cursor.hidden?@"系统保留了原指针，伙伴继续跟随。":@"桌面已启用。关闭窗口后可从菜单栏管理。";
+ if(loginStatus==SMAppServiceStatusRequiresApproval)note=@"请前往系统设置，允许 PokéTrail 在登录时打开。";
  [detail setStringValue:note];portraitView->speciesID=i;
 }
 -(void)choose:(id)sender{
@@ -471,20 +474,19 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 }
 -(BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app{return NO;}
 -(void)toggle:(id)sender{
- if(running)[self end];else [self begin];
+ if(running){[self end];[self refill];}else [self begin];
  [[NSUserDefaults standardUserDefaults]setBool:running forKey:@"enabled"];
- [self save];[self refill];
+ [self save];
 }
 -(void)quit:(id)sender{[[NSApplication sharedApplication]terminate:nil];}
--(void)releasePointer{
- if(hidden){CGDisplayShowCursor(CGMainDisplayID());hidden=NO;}
-}
 -(void)updatePointer{
- if(!running||prefs.keep||asleep||!shown){[self releasePointer];return;}
- if(!hidden)hidden=(CGDisplayHideCursor(CGMainDisplayID())==0);
+ bool wanted=running&&!prefs.keep&&!asleep&&shown&&!closing&&!selectingCapture;
+ bool prior=cursor.hidden;
+ cursor.update(now(),wanted,[[NSApplication sharedApplication]isActive]);
+ if(prior!=cursor.hidden)[self refill];
 }
 -(void)applicationDidBecomeActive:(NSNotification*)n{
- if(!overlay)return;[self updatePointer];[self refill];
+ if(overlay)[self updatePointer];
 }
 -(void)react:(NSEvent*)event{
  if(!running||asleep||closing||selectingCapture)return;
@@ -502,6 +504,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   if(abs(step)<.01)return;
   kind=6;amount=clamp(float(step/([event hasPreciseScrollingDeltas]?34.:1.)),-4.f,4.f);break;
  }
+ default:return;
  }
  if(kind<0)return;lastMove=now();
  V p=pointer();
@@ -525,7 +528,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [self schedule:60];[self tick:nil];[self refill];
 }
 -(void)hideLayer{
- [self releasePointer];[layer orderOut:nil];shown=NO;lastTick=0;
+ shown=NO;[self updatePointer];[layer orderOut:nil];lastTick=0;
 }
 -(void)end{
  running=NO;
@@ -551,6 +554,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 -(void)tick:(NSTimer*)sender{
  @autoreleasepool {
   if(closing)return;
+  if(!shown&&cursor.owned)[self updatePointer];
   if(asleep){[self schedule:2];return;}
   double t=now();
   bool visible=[panel isVisible]&&![panel isMiniaturized];
@@ -591,10 +595,10 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   if(pinFilter.pending()||t-lastPin>(t-lastMove<.15?.025:sampleValue==8?.047:.095)){
    sampleValue=pinFilter.accept([sampler sample],t,t-lastMove<.15);
    lastPin=t;
-   if(hidden&&CGCursorIsVisible()){[self releasePointer];[self refill];}
   }
+  if(shown)[self updatePointer];
   int pin=sampleValue;
-  int options=(prefs.outline?1:0)|(prefs.effects?2:0)|(prefs.autoFade?4:0)|((prefs.keep||!hidden)?8:0)|(pin==7?16:0);
+  int options=(prefs.outline?1:0)|(prefs.effects?2:0)|(prefs.autoFade?4:0)|((prefs.keep||!cursor.hidden)?8:0)|(pin==7?16:0);
   world.pet.cfg.theme=prefs.theme;world.pet.cfg.distance=prefs.distance;
   world.frame(p,dt,monitor,options,pin==7?0:pin,float(prefs.size),float(prefs.power),dpi);
   int span=int(ceil(max(float(prefs.size),world.pet.currentSize)*5.8f/2))*2+124;
@@ -606,7 +610,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   [overlay setNeedsDisplay:YES];[overlay displayIfNeeded];
   if(!shown){
    [layer orderFrontRegardless];shown=[layer isVisible];
-   if(shown){[self updatePointer];[self refill];}
+   if(shown)[self updatePointer];
   }
   bool busy=t-lastMove<.94||buttons||world.pet.wheel.active()||world.pet.dizzy.active()||
     world.pet.path.movingHome||world.pet.letter.changing()||world.pet.activeDetail();
