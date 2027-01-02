@@ -24,7 +24,7 @@ PLATFORMS = ('Windows', 'macOS')
 BINARIES = tuple(f'PokeTrail-{VERSION}-{kind}.zip' for kind in PLATFORMS)
 # Kept releases use their original binaries. A retired bookmark falls back to the current release.
 PAST_VERSIONS = ('2.0', '2.0.1', '2.1.0', '2.1.1', '2.2.0', '2.2.1',
-                 '2.3.0', '2.3.1', '2.3.2', '2.3.3', '2.3.4', '2.3.5', '2.3.6')
+                 '2.3.0', '2.3.1', '2.3.2', '2.3.3', '2.3.4', '2.3.5', '2.3.6', '2.3.7')
 HISTORY = ('2.3.5', '2.2.1', '2.1.1')
 ARCHIVES = tuple(f'PokeTrail-{v}-{kind}.zip' for v in HISTORY for kind in PLATFORMS)
 # Include the six resources and the macOS thumbnails, never the entire checkout.

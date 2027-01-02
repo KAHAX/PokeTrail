@@ -327,7 +327,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  }
  [menu addItem:[NSMenuItem separatorItem]];
  loginItem=menuRow(menu,@"登录时自动启用",self,@selector(login:));
- recordingItem=menuRow(menu,@"允许录屏显示伙伴",self,@selector(toggleRecording:));
+ recordingItem=menuRow(menu,@"允许录屏显示伙伴（串流显示）",self,@selector(toggleRecording:));
  menuRow(menu,@"打开系统登录项…",self,@selector(openLogin:));
  updateItem=menuRow(menu,@"检查并更新",self,@selector(manualUpdate:));
  menuRow(menu,@"退出并还原指针",self,@selector(quit:));
@@ -337,7 +337,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  panel=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,596,492)
   styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
   backing:NSBackingStoreBuffered defer:NO];
- [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.3.7   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
+ [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.3.8   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
  auto base=[panel contentView];
  portraitView=[[Cover alloc]initWithFrame:NSMakeRect(20,289,556,184)];[base addSubview:portraitView];
  auto replay=[NSButton buttonWithTitle:@"转晕彩蛋" target:portraitView action:@selector(preview:)];
@@ -637,7 +637,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   if(upgrade::restartFlags&1)[self begin];
   if((upgrade::restartFlags&2)||upgrade::restored)[self show:nil];
   upgrade::marker(upgrade::restartDir,@"started");
-  [self updateCaption:upgrade::restored?@"已恢复原版本":@"已更新至 2.3.7"];
+  [self updateCaption:upgrade::restored?@"已恢复原版本":@"已更新至 2.3.8"];
   if(upgrade::restored)notify(@"未能启用新版",@"已恢复之前的 PokéTrail。请检查应用程序文件夹的权限或系统提示。");
  }else if([d boolForKey:@"enabled"]||[[SMAppService mainAppService]status]==SMAppServiceStatusEnabled)[self begin];
  else [self show:nil];
