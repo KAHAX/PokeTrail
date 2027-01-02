@@ -1,5 +1,9 @@
 #import "draw.h"
+#include "pointer_visibility.h"
+#include "cursor_backend.h"
 #include "pinfilter.h"
+#include "frame_budget.h"
+#include "system_prompt.h"
 #import "update.h"
 using namespace trail;
 using namespace pt;
@@ -17,6 +21,26 @@ using namespace pt;
  auto ctx=[[NSGraphicsContext currentContext] CGContext];
  CGContextClearRect(ctx,[self bounds]);
  render(ctx,live.canvas,tx,ty);
+}
+@end
+
+@interface ContactView:NSView {
+@public
+ Paint canvas;
+ double tx,ty;
+ int theme,link;
+ float fractionX,fractionY,amount;
+ Pin shape;
+ bool waiting;
+}
+@end
+@implementation ContactView
+-(BOOL)isFlipped{return YES;}
+-(BOOL)isOpaque{return NO;}
+-(void)drawRect:(NSRect)dirty{
+ auto ctx=[[NSGraphicsContext currentContext] CGContext];
+ CGContextClearRect(ctx,[self bounds]);
+ render(ctx,canvas,tx,ty);
 }
 @end
 
@@ -61,7 +85,7 @@ using namespace pt;
  if(previewMode){
   dt=clamp(dt,.0001f,.06f);elapsed+=dt;
   float wrist=caught<0?elapsed:caught+.046f*(1-exp(-(elapsed-caught)/.046f));
-  V point=V{278,101}+dir(pi+tau*min(5.10f,wrist/.52f))*50;
+  V point=V{278,101}+dir(trail::pi+tau*min(5.10f,wrist/.52f))*50;
   example.frame(point,dt,example.pet.screen,7,0,68.f,56,float(d));
   if(caught<0&&example.pet.dizzy.active())caught=elapsed;
   render(ctx,example.canvas,0,0);
@@ -100,6 +124,8 @@ static bool loadingIcon(NSImage* icon,NSPoint spot){
  NSData* previous;
  NSPoint previousSpot;
  int form;
+ int lastSeed;
+ double verifiedAt;
 }
 -(int)sample;
 @end
@@ -132,9 +158,17 @@ static bool loadingIcon(NSImage* icon,NSPoint spot){
 }
 -(int)sample{
  if(![NSCursor respondsToSelector:@selector(currentSystemCursor)])return 0;
- NSCursor* c=[NSCursor currentSystemCursor];if(!c)return -1;
- NSPoint spot=[c hotSpot];NSData* bytes=[[c image] TIFFRepresentation];
- if(!bytes)return -1;
+ // The wait cursor animates even when its seed stays constant.
+ using Seed=int(*)();
+ static Seed seed=(Seed)dlsym(RTLD_DEFAULT,"CGSCurrentCursorSeed");
+ int serial=seed?seed():0;
+ double t=now();
+ if(serial&&serial==lastSeed&&previous&&form!=8&&t-verifiedAt<.25)return form;
+ NSCursor* c=[NSCursor currentSystemCursor];if(!c){lastSeed=0;return -1;}
+ lastSeed=serial;verifiedAt=t;
+ NSPoint spot=[c hotSpot];NSImage* icon=[c image];
+ NSData* bytes=[icon TIFFRepresentation];
+ if(!bytes){lastSeed=0;return -1;}
  if([previous isEqualToData:bytes]&&previousSpot.x==spot.x&&previousSpot.y==spot.y)return form;
  previous=bytes;previousSpot=spot;
  form=0;
@@ -143,13 +177,14 @@ static bool loadingIcon(NSImage* icon,NSPoint spot){
    form=kind[i];return form;
   }
  }
- if(loadingIcon([c image],spot))form=8;
+ if(loadingIcon(icon,spot))form=8;
  return form;
 }
 @end
 
 @interface TrailApp:NSObject<NSApplicationDelegate,NSWindowDelegate> {
- NSWindow *layer,*panel;
+ NSWindow *layer,*panel,*contactLayer;
+ ContactView* marker;
  TrailView* overlay;
  Cover* portraitView;
  NSTextField *sizeText,*speedText,*distanceText,*detail;
@@ -164,15 +199,23 @@ static bool loadingIcon(NSImage* icon,NSPoint spot){
  NSStatusItem* status;
  PinSampler* sampler;
  PinFilter pinFilter;
- NSTimer* timer;
+ FrameBudget budget;
+ SystemPrompt systemPrompt;
+ int drawnPin,drawnFlags;
+ float drawnScale;
+ R drawnScreen;
+ bool immediate,paintedMarks;
+ NSTimer *timer,*dockTimer;
+ double dockUntil;
  id globalEvents,localEvents;
  Settings prefs;
- BOOL running,hidden,shown,closing,allowRecording,selectingCapture;
+ PointerVisibility<CursorBackend> cursor;
+ BOOL running,shown,closing,allowRecording,yieldingPointer;
  int asleep,buttons,sampleValue,refresh;
  double lastTick,lastPose,lastPin,lastMove,lastButton,interval;
  float dpi;
  V lastPoint;
- double lastScreen,lastCaptureCheck;
+ double lastScreen,lastSystemCheck;
  R monitor;
 }
 -(void)refill;
@@ -373,17 +416,24 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  use=[NSButton buttonWithTitle:@"启用桌面指针" target:self action:@selector(toggle:)];
  [use setFrame:NSMakeRect(406,21,174,38)];[use setKeyEquivalent:@"\r"];[base addSubview:use];
 }
--(void)prepareLayer{
- layer=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,388,388) styleMask:NSWindowStyleMaskBorderless
+-(NSWindow*)makeOverlay:(int)span offset:(int)offset{
+ NSWindow* tile=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,span,span) styleMask:NSWindowStyleMaskBorderless
                                    backing:NSBackingStoreBuffered defer:NO];
- [layer setReleasedWhenClosed:NO];[layer setHasShadow:NO];[layer setOpaque:NO];
+ [tile setReleasedWhenClosed:NO];[tile setHasShadow:NO];[tile setOpaque:NO];
  // Honored by legacy window sharing. ScreenCaptureKit may ignore it.
  // Only this non-interactive overlay is excluded, never the settings UI.
- [layer setSharingType:NSWindowSharingNone];
- [layer setBackgroundColor:[NSColor clearColor]];[layer setIgnoresMouseEvents:YES];[layer setHidesOnDeactivate:NO];
- [layer setLevel:CGWindowLevelForKey(kCGPopUpMenuWindowLevelKey)+1];
- [layer setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorStationary|
+ [tile setSharingType:NSWindowSharingNone];
+ [tile setBackgroundColor:[NSColor clearColor]];[tile setIgnoresMouseEvents:YES];[tile setHidesOnDeactivate:NO];[tile setCanHide:NO];
+ [tile setLevel:CGWindowLevelForKey(kCGOverlayWindowLevelKey)+1+offset];
+ [tile setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorStationary|
      NSWindowCollectionBehaviorIgnoresCycle|NSWindowCollectionBehaviorFullScreenAuxiliary];
+ return tile;
+}
+-(void)prepareLayer{
+ layer=[self makeOverlay:388 offset:0];
+ contactLayer=[self makeOverlay:48 offset:1];
+ marker=[[ContactView alloc]initWithFrame:NSMakeRect(0,0,48,48)];
+ [contactLayer setContentView:marker];
  overlay=[[TrailView alloc]initWithFrame:NSMakeRect(0,0,388,388)];[layer setContentView:overlay];
  overlay->live.pet.dblTime=clamp(float([NSEvent doubleClickInterval]),.2f,.81f);
  sampler=[PinSampler new];
@@ -391,8 +441,8 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 }
 -(void)toggleRecording:(id)sender{
  allowRecording=!allowRecording;
- lastCaptureCheck=0;selectingCapture=NO;
  [layer setSharingType:allowRecording?NSWindowSharingReadOnly:NSWindowSharingNone];
+ [contactLayer setSharingType:allowRecording?NSWindowSharingReadOnly:NSWindowSharingNone];
  [recordingItem setState:allowRecording?NSControlStateValueOn:NSControlStateValueOff];
 }
 -(void)save{
@@ -411,28 +461,32 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [sizeText setStringValue:[NSString stringWithFormat:@"伙伴大小   %d pt",prefs.size]];
  [speedText setStringValue:[NSString stringWithFormat:@"跟随速度   %d%%",prefs.power]];
  [distanceText setStringValue:[NSString stringWithFormat:@"指针间距   +%d pt",prefs.distance]];
- auto service=[SMAppService mainAppService];
- bool autoOn=[service status]==SMAppServiceStatusEnabled;
+ auto loginStatus=[[SMAppService mainAppService]status];
+ bool autoOn=loginStatus==SMAppServiceStatusEnabled;
  bool values[]={prefs.outline,prefs.effects,prefs.autoFade,prefs.keep,autoOn};
  for(int j=0;j<5;j++)[checks[j]setState:values[j]?NSControlStateValueOn:NSControlStateValueOff];
  [loginItem setState:autoOn?NSControlStateValueOn:NSControlStateValueOff];
  NSString* label=running?@"暂停桌面指针":@"启用桌面指针";
  [use setTitle:label];[enableItem setTitle:label];
- NSString* note=!running?@"点击启用后，伙伴会跟随鼠标。":prefs.keep?@"正在跟随系统指针":!hidden?@"系统保留了原指针，伙伴继续跟随。":@"桌面已启用。关闭窗口后可从菜单栏管理。";
- if([service status]==SMAppServiceStatusRequiresApproval)note=@"请前往系统设置，允许 PokéTrail 在登录时打开。";
+ NSString* note=!running?@"点击启用后，伙伴会跟随鼠标。":prefs.keep?@"正在跟随系统指针":!cursor.hidden?@"系统保留了原指针，伙伴继续跟随。":@"桌面已启用。关闭窗口后可从菜单栏管理。";
+ if(loginStatus==SMAppServiceStatusRequiresApproval)note=@"请前往系统设置，允许 PokéTrail 在登录时打开。";
  [detail setStringValue:note];portraitView->speciesID=i;
+}
+-(void)settingsChanged{
+ immediate=true;lastMove=now();
+ [self save];[self refill];
 }
 -(void)choose:(id)sender{
  int next=int([sender tag]);if(!valid(next))return;
  if(!pt::load(next)){notify(@"无法读取伙伴",@"请保留完整的 PokeTrail.app，重新解压后再试。");[self refill];return;}
  prefs.theme=next;portraitView->previewMode=NO;portraitView->tapped=YES;
- [self save];[self refill];lastMove=now();
+ [self settingsChanged];
 }
 -(void)adjust:(NSSlider*)sender{
  int n=int(round([sender doubleValue]));
  if([sender tag]==2)prefs.distance=clamp(n,0,MaxDistance);
  else if([sender tag])prefs.power=clamp(n,0,100);else prefs.size=clamp(n,Smallest,Biggest);
- [self save];[self refill];lastMove=now();
+ [self settingsChanged];
 }
 -(void)configure:(NSButton*)sender{
  bool on=[sender state]==NSControlStateValueOn;
@@ -442,7 +496,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  case 2:prefs.autoFade=on;break;
  case 3:prefs.keep=on;[self updatePointer];break;
  }
- [self save];[self refill];lastMove=now();
+ [self settingsChanged];
 }
 -(void)openLogin:(id)sender{[SMAppService openSystemSettingsLoginItems];}
 -(void)login:(id)sender{
@@ -471,23 +525,58 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 }
 -(BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app{return NO;}
 -(void)toggle:(id)sender{
- if(running)[self end];else [self begin];
+ if(running){[self end];[self refill];}else [self begin];
  [[NSUserDefaults standardUserDefaults]setBool:running forKey:@"enabled"];
- [self save];[self refill];
+ [self save];
 }
 -(void)quit:(id)sender{[[NSApplication sharedApplication]terminate:nil];}
--(void)releasePointer{
- if(hidden){CGDisplayShowCursor(CGMainDisplayID());hidden=NO;}
+-(void)stopDockCheck{
+ [dockTimer invalidate];dockTimer=nil;dockUntil=0;
+}
+-(void)checkDock:(NSTimer*)sender{
+ if(now()>=dockUntil)[self stopDockCheck];
+ else [self updatePointer];
+}
+-(void)dockInput:(V)p{
+ if(!cursor.background)return;
+ auto screens=[NSScreen screens];
+ for(NSUInteger i=0;i<[screens count];i++){
+  NSScreen* s=[screens objectAtIndex:i];
+  NSRect rect=[s frame],v=[s visibleFrame];
+  if(p.x<rect.origin.x||p.x>=rect.origin.x+rect.size.width||
+     -p.y<rect.origin.y||-p.y>=rect.origin.y+rect.size.height)continue;
+  if(p.x>v.origin.x+6&&p.x<v.origin.x+v.size.width-6&&-p.y>v.origin.y+6)return;
+  // The Dock can restore the arrow after mouse-up.
+  double t=now();
+  if(!dockTimer){
+   dockTimer=[NSTimer timerWithTimeInterval:.0025 target:self selector:@selector(checkDock:) userInfo:nil repeats:YES];
+   [[NSRunLoop mainRunLoop]addTimer:dockTimer forMode:NSRunLoopCommonModes];
+  }
+  dockUntil=t+.14;
+  cursor.retryAt=min(cursor.retryAt,t+.005);
+  [self updatePointer];
+  return;
+ }
 }
 -(void)updatePointer{
- if(!running||prefs.keep||asleep||!shown){[self releasePointer];return;}
- if(!hidden)hidden=(CGDisplayHideCursor(CGMainDisplayID())==0);
+ bool wanted=running&&!prefs.keep&&!asleep&&shown&&!closing&&!yieldingPointer;
+ bool prior=cursor.hidden;
+ if(!wanted&&dockTimer)[self stopDockCheck];
+ double t=now();
+ cursor.update(t,wanted,[[NSApplication sharedApplication]isActive],t<dockUntil);
+ if(prior!=cursor.hidden){
+  if(cursor.hidden){
+   overlay->live.pet.cfg.keep=false;
+   [self presentContact];
+  }else [contactLayer orderOut:nil];
+  if([panel isVisible])[self refill];
+ }
 }
 -(void)applicationDidBecomeActive:(NSNotification*)n{
- if(!overlay)return;[self updatePointer];[self refill];
+ if(overlay)[self updatePointer];
 }
 -(void)react:(NSEvent*)event{
- if(!running||asleep||closing||selectingCapture)return;
+ if(!running||asleep||closing||yieldingPointer)return;
  int kind=-1;float amount=0;
  switch([event type]){
  case NSEventTypeLeftMouseDown:kind=0;break;
@@ -502,10 +591,12 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   if(abs(step)<.01)return;
   kind=6;amount=clamp(float(step/([event hasPreciseScrollingDeltas]?34.:1.)),-4.f,4.f);break;
  }
+ default:return;
  }
- if(kind<0)return;lastMove=now();
+ if(kind<0)return;lastMove=now();immediate=true;
  V p=pointer();
  if(kind<6){
+  [self dockInput:p];
   int flag=1<<(kind/2);bool on=!(kind&1);lastButton=lastMove;
   if(on==bool(buttons&flag))return;
   if(on)buttons|=flag;else buttons&=~flag;
@@ -525,13 +616,23 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [self schedule:60];[self tick:nil];[self refill];
 }
 -(void)hideLayer{
- [self releasePointer];[layer orderOut:nil];shown=NO;lastTick=0;
+ systemPrompt.invalidate();lastSystemCheck=0;
+ shown=NO;[self updatePointer];[contactLayer orderOut:nil];[layer orderOut:nil];lastTick=0;
 }
 -(void)end{
  running=NO;
  if(localEvents){[NSEvent removeMonitor:localEvents];localEvents=nil;}
  if(globalEvents){[NSEvent removeMonitor:globalEvents];globalEvents=nil;}
  [self hideLayer];
+}
+-(void)frontChanged:(NSNotification*)n{
+ if(!running||closing||asleep)return;
+ if(systemFront([[[NSWorkspace sharedWorkspace]frontmostApplication]bundleIdentifier])){
+  yieldingPointer=YES;
+  [self hideLayer];
+ }else{
+  systemPrompt.invalidate();lastSystemCheck=0;
+ }
 }
 -(void)doze:(NSNotification*)n{asleep|=1;[self hideLayer];}
 -(void)wake:(NSNotification*)n{asleep&=~1;lastMove=now();[self schedule:60];}
@@ -548,25 +649,52 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [timer setTolerance:interval*.035];
  [[NSRunLoop mainRunLoop]addTimer:timer forMode:NSRunLoopCommonModes];
 }
+-(void)presentContact{
+ auto& pet=overlay->live.pet;
+ if(pet.cfg.keep){
+  if([contactLayer isVisible])[contactLayer orderOut:nil];
+  return;
+ }
+ // Keep the hotspot live while the body falls or catches up far away.
+ V p=pet.tip;
+ double x=floor(p.x)-24,y=floor(-p.y)-24;
+ float fx=p.x-x,fy=p.y+y+48;
+ bool visible=[contactLayer isVisible];
+ int link=int(round(pet.linkAmount*255));
+ bool waiting=pet.waiting.visible();
+ bool redraw=!visible||marker->theme!=pet.id||marker->amount!=pet.letter.u||
+   marker->shape!=pet.letter.form||marker->link!=link||waiting||marker->waiting||
+   marker->fractionX!=fx||marker->fractionY!=fy||marker->canvas.scale!=dpi;
+ auto origin=[contactLayer frame].origin;
+ if(origin.x!=x||origin.y!=y)[contactLayer setFrameOrigin:NSPoint{x,y}];
+ if(redraw){
+  marker->tx=-x;marker->ty=y+48;
+  marker->fractionX=fx;marker->fractionY=fy;marker->theme=pet.id;
+  marker->shape=pet.letter.form;marker->amount=pet.letter.u;
+  marker->link=link;marker->waiting=waiting;
+  marker->canvas.begin(dpi);pet.paintContact(marker->canvas);
+  [marker setNeedsDisplay:YES];[marker displayIfNeeded];
+ }
+ if(!visible)[contactLayer orderFrontRegardless];
+}
 -(void)tick:(NSTimer*)sender{
  @autoreleasepool {
   if(closing)return;
+  if(!shown&&cursor.owned)[self updatePointer];
   if(asleep){[self schedule:2];return;}
   double t=now();
   bool visible=[panel isVisible]&&![panel isMiniaturized];
   bool previewing=visible&&portraitView->previewMode;
-  if(visible&&t-lastPose>=(previewing?.014:.031)){
+  if(visible&&t-lastPose>=(previewing?.014:[[NSApplication sharedApplication]isActive]?.031:.095)){
    lastPose=t;[portraitView setNeedsDisplay:YES];
   }
   if(!running){[self schedule:previewing?60:visible?30:3];return;}
-  // Let the system Screenshot selection UI own its crosshair. Newer
-  // capture APIs need not respect a window's legacy sharing flag.
-  if(!allowRecording&&t-lastCaptureCheck>=.025){
-   lastCaptureCheck=t;
+  if(t-lastSystemCheck>=.025){
+   lastSystemCheck=t;
    NSRunningApplication* app=[[NSWorkspace sharedWorkspace]frontmostApplication];
-   selectingCapture=[[app bundleIdentifier]isEqualToString:@"com.apple.screencaptureui"];
+   yieldingPointer=systemPrompt.active(app,t);
   }
-  if(selectingCapture){
+  if(yieldingPointer){
    if(shown)[self hideLayer];
    [self schedule:30];return;
   }
@@ -580,37 +708,63 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   if(width(monitor)<1||height(monitor)<1){[self hideLayer];return;}
   auto& world=overlay->live;
   float dt=lastTick?float(t-lastTick):.01f;
-  if(!lastTick||dt>.35f){
+  bool reset=!lastTick||dt>.35f;
+  if(reset){
    world.reset(prefs.theme,p.x,p.y,float(prefs.size));buttons=0;dt=.01f;
   }
   int mask=int([NSEvent pressedMouseButtons])&7;
   if(mask!=buttons&&t-lastButton>.028){
    for(int n=0;n<3;n++)if((mask^buttons)&(1<<n))world.input(n*2+!(mask&(1<<n)),0,p.x,p.y);
-   buttons=mask;lastMove=t;
+   [self dockInput:p];buttons=mask;lastMove=t;immediate=true;
   }
   if(pinFilter.pending()||t-lastPin>(t-lastMove<.15?.025:sampleValue==8?.047:.095)){
    sampleValue=pinFilter.accept([sampler sample],t,t-lastMove<.15);
    lastPin=t;
-   if(hidden&&CGCursorIsVisible()){[self releasePointer];[self refill];}
   }
+  if(shown)[self updatePointer];
   int pin=sampleValue;
-  int options=(prefs.outline?1:0)|(prefs.effects?2:0)|(prefs.autoFade?4:0)|((prefs.keep||!hidden)?8:0)|(pin==7?16:0);
+  int options=(prefs.outline?1:0)|(prefs.effects?2:0)|(prefs.autoFade?4:0)|((prefs.keep||!cursor.hidden)?8:0)|(pin==7?16:0);
   world.pet.cfg.theme=prefs.theme;world.pet.cfg.distance=prefs.distance;
-  world.frame(p,dt,monitor,options,pin==7?0:pin,float(prefs.size),float(prefs.power),dpi);
+  // Position, pointer shape, visibility and physics run on every tick.
+  auto& pet=world.pet;
+  world.advance(p,dt,monitor,options,pin==7?0:pin,float(prefs.size),float(prefs.power));
+  bool busy=t-lastMove<.94||buttons||pet.wheel.active()||pet.dizzy.active()||
+    pet.path.movingHome||pet.letter.changing()||pet.activeDetail();
+  bool idle=!busy&&pet.idle>1.1f&&pet.anim.type==Act::None&&pet.pace<.012f&&
+    abs(pet.path.yaw.v)<.12f&&pet.sparks.empty()&&(pet.nap<=0||pet.nap>1.6f);
+  bool force=reset||!shown||immediate||pin!=drawnPin||options!=drawnFlags||
+    dpi!=drawnScale||monitor.left!=drawnScreen.left||
+    monitor.top!=drawnScreen.top||monitor.right!=drawnScreen.right||monitor.bottom!=drawnScreen.bottom;
+  auto mode=budget.plan(t,refresh,idle,pet.nap>1.6f,force,
+    !buttons&&!pet.dizzy.separated&&!pet.wheel.active()&&pet.anim.type==Act::None);
+  [self schedule:busy?refresh:visible?60:40];lastTick=t;lastPoint=p;
+  if(shown)[self presentContact];
+  if(mode==FrameBudget::Hold||(mode==FrameBudget::Reuse&&paintedMarks))return;
+  immediate=false;
+  drawnPin=pin;drawnFlags=options;drawnScale=dpi;drawnScreen=monitor;
+  // Reposition the previous image between pose updates, with no bitmap copy.
   int span=int(ceil(max(float(prefs.size),world.pet.currentSize)*5.8f/2))*2+124;
-  double x=floor(p.x)-span*.5,y=floor(-p.y)-span*.5;
-  overlay->tx=-x;overlay->ty=y+span;
+  double x=floor(pet.anchor.x)-span*.5,y=floor(-pet.anchor.y)-span*.5;
+  if(mode==FrameBudget::Render){
+   // Click effects belong to desktop coordinates, even if the body moves.
+   paintedMarks=false;
+   if(pet.cfg.effects)for(auto& mark:pet.sparks){
+    float mx=mark.p.x-x,my=mark.p.y+y+span;
+    float room=min(min(mx,span-mx),min(my,span-my));
+    mark.visibility=min(mark.visibility,smooth(33.f,75.f,room));
+    paintedMarks|=mark.visibility>0;
+   }
+   world.draw(dpi,true);
+   overlay->tx=-x;overlay->ty=y+span;
+  }
   auto prior=[layer frame];
   if(prior.size.width!=span)[layer setFrame:NSMakeRect(x,y,span,span) display:NO];
   else if(prior.origin.x!=x||prior.origin.y!=y)[layer setFrameOrigin:NSPoint{x,y}];
-  [overlay setNeedsDisplay:YES];[overlay displayIfNeeded];
+  if(mode==FrameBudget::Render){[overlay setNeedsDisplay:YES];[overlay displayIfNeeded];}
   if(!shown){
    [layer orderFrontRegardless];shown=[layer isVisible];
-   if(shown){[self updatePointer];[self refill];}
+   if(shown)[self updatePointer];
   }
-  bool busy=t-lastMove<.94||buttons||world.pet.wheel.active()||world.pet.dizzy.active()||
-    world.pet.path.movingHome||world.pet.letter.changing()||world.pet.activeDetail();
-  [self schedule:busy?refresh:visible?60:40];lastTick=t;lastPoint=p;
  }
 }
 -(void)applicationDidFinishLaunching:(NSNotification*)notification{
@@ -627,6 +781,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [self prepareMenu];[self preparePanel];[self prepareLayer];[self refill];
  [self scheduleVersionCheck:4.8];
  auto center=[[NSWorkspace sharedWorkspace]notificationCenter];
+ [center addObserver:self selector:@selector(frontChanged:) name:NSWorkspaceDidActivateApplicationNotification object:nil];
  [center addObserver:self selector:@selector(doze:) name:NSWorkspaceWillSleepNotification object:nil];
  [center addObserver:self selector:@selector(wake:) name:NSWorkspaceDidWakeNotification object:nil];
  [center addObserver:self selector:@selector(suspendUser:) name:NSWorkspaceSessionDidResignActiveNotification object:nil];
@@ -644,6 +799,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 }
 -(void)applicationWillTerminate:(NSNotification*)notification{
  closing=YES;[latestTimer invalidate];latestTimer=nil;[requestTask cancel];[self endRequest];[updateTimer invalidate];updateTimer=nil;[timer invalidate];timer=nil;[self end];
+ cursor.shutdown();
  [[[NSWorkspace sharedWorkspace]notificationCenter]removeObserver:self];
 }
 @end

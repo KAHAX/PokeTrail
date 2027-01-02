@@ -32,7 +32,7 @@ struct LiveScene {
  void input(int event,float amount,float x,float y){
   if(event>=0&&event<=6)pet.eventAt(Event(event),clamp(amount,-6.f,6.f),{x,y});
  }
- void frame(V p,float dt,R desktop,int flags,int pointer,float size,float power,float scale){
+ void advance(V p,float dt,R desktop,int flags,int pointer,float size,float power){
   auto& cfg=pet.cfg;
   cfg.outline=flags&1;cfg.effects=flags&2;cfg.autoFade=flags&4;cfg.keep=flags&8;
   cfg.size=clamp(int(size),Smallest,Biggest);cfg.power=clamp(int(power),0,100);
@@ -43,10 +43,16 @@ struct LiveScene {
   // the controls. Keep the advancing pose and the hotspot independent.
   bool controls=flags&32;
   presence=follow(presence,controls?0.f:1.f,controls?33.f:22.f,dt);
+ }
+ void draw(float scale,bool separateContact=false){
   float original=pet.opacity;
   pet.opacity*=presence;
-  canvas.begin(scale);pet.paint(canvas);
+  canvas.begin(scale);pet.paint(canvas,separateContact);
   pet.opacity=original;
+ }
+ void frame(V p,float dt,R desktop,int flags,int pointer,float size,float power,float scale){
+  advance(p,dt,desktop,flags,pointer,size,power);
+  draw(scale);
  }
 };
 }

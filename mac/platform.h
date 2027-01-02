@@ -44,7 +44,7 @@ const NSInteger NSBezelStyleRegularSquare=2,NSButtonTypePushOnPushOff=1,NSImageA
 const NSInteger SMAppServiceStatusEnabled=1,SMAppServiceStatusRequiresApproval=2;
 const NSInteger NSControlStateValueOn=1,NSControlStateValueOff=0;
 const double NSFontWeightSemibold=.3,NSFontWeightBold=.4;
-const int kCGPopUpMenuWindowLevelKey=11,kCGCursorWindowLevelKey=19;
+const int kCGOverlayWindowLevelKey=15,kCGCursorWindowLevelKey=19;
 typedef unsigned long NSEventMask;
 extern "C" {
 int uncompress(unsigned char*,unsigned long*,const unsigned char*,unsigned long);
@@ -77,6 +77,7 @@ void CGImageRelease(CGImageRef);
 @class NSApplication,NSArray,NSData,NSString,NSBundle,NSButton,NSCursor,NSEvent,NSImage,NSWindow,NSView,NSFont,NSColor,NSMenu,NSMenuItem,NSStatusItem,NSNotification,NSError,NSTimer,NSURL,NSUserDefaults,NSGraphicsContext,NSScreen;
 extern "C" {
 extern NSString* const NSWorkspaceWillSleepNotification;
+extern NSString* const NSWorkspaceDidActivateApplicationNotification;
 extern NSString* const NSWorkspaceDidWakeNotification;
 extern NSString* const NSWorkspaceScreensDidSleepNotification;
 extern NSString* const NSWorkspaceScreensDidWakeNotification;
@@ -139,6 +140,9 @@ __attribute__((objc_root_class))
 @end
 typedef const void *CFDataRef,*CFDictionaryRef,*SecKeyRef,*CFStringRef;
 extern "C" {
+extern CFStringRef const kCGWindowOwnerName,kCGWindowAlpha,kCGWindowBounds;
+const void* CGWindowListCopyWindowInfo(unsigned,unsigned);
+extern const void *const kCFBooleanTrue,*const kCFBooleanFalse;
 extern CFStringRef const kSecAttrKeyType,kSecAttrKeyTypeRSA,kSecAttrKeyClass,kSecAttrKeyClassPublic;
 extern CFStringRef const kSecKeyAlgorithmRSASignatureMessagePSSSHA256;
 SecKeyRef SecKeyCreateWithData(CFDataRef,CFDictionaryRef,void*);
@@ -200,6 +204,7 @@ const NSUInteger NSImageLeft=2;
 -(NSURLSessionDownloadTask*)downloadTaskWithRequest:(NSURLRequest*)request completionHandler:(void (^)(NSURL*,NSURLResponse*,NSError*))handler;
 -(void)finishTasksAndInvalidate;
 @end
+enum : unsigned {kCGWindowListOptionOnScreenOnly=1,kCGWindowListExcludeDesktopElements=16};
 @interface NSRunningApplication:NSObject
 +(NSArray*)runningApplicationsWithBundleIdentifier:(NSString*)identifier;
 -(NSString*)bundleIdentifier;
@@ -216,6 +221,7 @@ const NSUInteger NSImageLeft=2;
 -(void)setTolerance:(double)value;
 @end
 @interface NSArray:NSObject
+-(BOOL)containsObject:(id)value;
 +(instancetype)arrayWithObjects:(const id*)objects count:(NSUInteger)count;
 -(NSUInteger)count;
 -(id)objectAtIndex:(NSUInteger)index;
@@ -336,6 +342,7 @@ const NSUInteger NSImageLeft=2;
 @interface NSScreen:NSObject
 +(NSArray*)screens;
 +(NSScreen*)mainScreen;
+-(NSRect)visibleFrame;
 -(NSRect)frame;
 -(double)backingScaleFactor;
 -(NSInteger)maximumFramesPerSecond;
@@ -366,6 +373,7 @@ const NSUInteger NSImageLeft=2;
 -(void)setSharingType:(NSWindowSharingType)type;
 -(void)setCollectionBehavior:(NSUInteger)policy;
 -(void)setHidesOnDeactivate:(BOOL)hide;
+-(void)setCanHide:(BOOL)hide;
 -(void)setContentView:(NSView*)v;
 -(NSView*)contentView;
 -(void)center;
