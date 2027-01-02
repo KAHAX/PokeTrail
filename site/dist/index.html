@@ -225,7 +225,11 @@
    <details><summary>开机后还要自己打开程序吗？</summary><p>完成上面的登录设置后，无需每天手动打开。登录当前账户后，PokéTrail 会在后台恢复伙伴和偏好设置。请保留应用和启动项。系统的静态指针方案无法单独播放实时 3D 动作。</p></details>
    <details><summary>重启后没有出现怎么办？</summary><p>Windows 请在任务管理器的「启动应用」里检查是否禁用了 PokéTrail。按 <kbd>Win</kbd> + <kbd>R</kbd> 输入 <code>shell:startup</code> 能查看快捷方式。程序移过位置时，请从新位置重新开启「登录时自动启用」。Mac 请检查「登录时打开」，如有失效路径，移除后重新添加应用。</p><p><a href="https://support.microsoft.com/zh-cn/windows/experience/startup-boot/configure-startup-applications-in-windows" target="_blank" rel="noopener noreferrer">微软启动应用说明</a>　<a href="https://support.apple.com/zh-sg/guide/mac-help/mh15189/mac" target="_blank" rel="noopener noreferrer">Apple 登录项说明</a></p></details>
    <details><summary>为什么还能看见原来的箭头？</summary><p>先检查是否关闭「保留系统指针」。系统保护界面、部分全屏程序和自定义光标有自己的显示规则。Mac 在后台无法隐藏箭头时，会保留原指针，让伙伴跟在旁边。</p></details>
-   <details><summary>首次运行提示无法验证发布者怎么办？</summary><p>Windows 包没有商业发布者签名，Mac 包仅有本地签名。请确认文件来源，按需<a href="download/SHA256SUMS.txt" download>下载 SHA-256 校验值</a>。设备受管理或系统提示恶意软件、文件损坏时，请停止运行。无需关闭系统安全保护。</p></details>
+   <details><summary>首次运行提示无法验证发布者怎么办？</summary>
+    <p>Windows 包没有商业发布者签名，Mac 包仅有本地签名。本站 2.3.8 版文件纯净无捆绑，经 Microsoft Defender 扫描未发现病毒。</p>
+    <p>若仅有此提示，确认文件来自本站且 <a href="download/SHA256SUMS.txt" download>SHA-256 校验值</a>一致后，<strong>即可安全保留</strong>。</p>
+    <p>设备受管理或系统提示恶意软件、文件损坏时，请停止运行。无需关闭系统安全保护。</p>
+   </details>
    <details><summary>怎样临时暂停或卸载？</summary><p>Windows 可用 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F10</kbd> 暂停，快捷键冲突时以面板提示为准。Mac 点击菜单栏爪印暂停。卸载时先取消登录启动，再退出并还原指针，随后删除解压后的应用。</p></details>
   </div>
  </section>
