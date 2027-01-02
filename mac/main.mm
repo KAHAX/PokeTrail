@@ -61,7 +61,7 @@ using namespace pt;
  if(previewMode){
   dt=clamp(dt,.0001f,.06f);elapsed+=dt;
   float wrist=caught<0?elapsed:caught+.046f*(1-exp(-(elapsed-caught)/.046f));
-  V point=V{278,101}+dir(pi+tau*min(5.10f,wrist/.52f))*50;
+  V point=V{278,101}+dir(trail::pi+tau*min(5.10f,wrist/.52f))*50;
   example.frame(point,dt,example.pet.screen,7,0,68.f,56,float(d));
   if(caught<0&&example.pet.dizzy.active())caught=elapsed;
   render(ctx,example.canvas,0,0);
